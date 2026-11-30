@@ -739,7 +739,7 @@ function PriceRef({market}: {market: string}) {
               <LineChart data={SAJEONG_TREND} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
                 <CartesianGrid vertical={false} stroke={C.grid} />
                 <XAxis dataKey="m" tick={tick} axisLine={false} tickLine={false} />
-                <YAxis tick={tick} axisLine={false} tickLine={false} width={44} domain={[99.5, 100.5]} unit="%" />
+                <YAxis tick={tick} axisLine={false} tickLine={false} width={56} domain={[99.5, 100.5]} unit="%" />
                 <Tooltip />
                 <ReferenceLine y={100} stroke={C.tick} strokeDasharray="3 3" />
                 <Line isAnimationActive={false} type="monotone" dataKey="v" stroke={C.blue} strokeWidth={2} dot={{r: 3}} name="사정률(%)" />
@@ -951,7 +951,7 @@ function SearchPage({open}: {open: (id: string) => void}) {
               </Grid>
               <HStack gap={2} wrap="wrap">
                 <Token label="용역" color="blue" />
-                <Token label="참가가능지역에 전남 포함 · 제한 없음 (제주 단독 제외)" color="teal" />
+                <Token label="참가가능지역에 ○○도 포함 · 제한 없음 (인접 도 단독 제외)" color="teal" />
                 <Token label="게시일 최근 30일" color="gray" />
                 <Token label="계약방법 전체" color="gray" />
                 <Button label="검색" size="sm" onClick={() => showToast({body: `데모: "${q}" 검색`, uniqueID: 'search'})} />
@@ -959,7 +959,7 @@ function SearchPage({open}: {open: (id: string) => void}) {
               <Divider />
               <HStack gap={2} vAlign="end" wrap="wrap">
                 <StackItem size="fill">
-                  <TextInput label="공고번호나 나라장터 주소 붙여넣기" value={paste} onChange={v => setPaste(v)} placeholder="R26BK01839317 또는 https://www.g2b.go.kr/..." />
+                  <TextInput label="공고번호나 나라장터 주소 붙여넣기" value={paste} onChange={v => setPaste(v)} placeholder="R26BK00000000 또는 https://www.g2b.go.kr/..." />
                 </StackItem>
                 <Button label="바로 불러오기" variant="secondary" onClick={() => open('n1')} />
               </HStack>
@@ -1196,8 +1196,8 @@ function SettingsPage() {
               허가 업종
             </Text>
             <HStack gap={2} wrap="wrap">
-              <Token label="폐기물 중간재활용업(지정 외)" color="blue" />
-              <Token label="폐기물 수집·운반업(사업장 비배출계)" color="blue" />
+              <Token label="폐기물 처리업(허가 종류)" color="blue" />
+              <Token label="폐기물 수집·운반업" color="blue" />
             </HStack>
           </VStack>
           <VStack gap={2}>
@@ -1205,7 +1205,7 @@ function SettingsPage() {
               소재지 · 장비 · 처리능력
             </Text>
             <HStack gap={2} wrap="wrap">
-              <Token label="본점: 전남 해솔군" color="teal" />
+              <Token label="본점: ○○도 해솔군" color="teal" />
               <Token label="5톤 집게차 5대" color="gray" />
               <Token label="25톤 암롤 1대" color="gray" />
               <Token label="처리능력 30톤/일" color="gray" />
@@ -1222,7 +1222,7 @@ function SettingsPage() {
               조건 1 · 해양쓰레기
             </Text>
             <HStack gap={2} wrap="wrap">
-              <Token label="전남 · 제주" color="teal" />
+              <Token label="○○도 · 인접 도" color="teal" />
               <Token label="해양쓰레기 · 폐어구 · 부유 · 침적" color="purple" />
               <Token label="용역" color="gray" />
             </HStack>
@@ -1232,7 +1232,7 @@ function SettingsPage() {
               조건 2 · 폐기물 처리
             </Text>
             <HStack gap={2} wrap="wrap">
-              <Token label="전남" color="teal" />
+              <Token label="○○도" color="teal" />
               <Token label="폐기물 · 재활용" color="purple" />
               <Token label="기초금액 1,000만 원 이상" color="gray" />
             </HStack>
@@ -1392,7 +1392,7 @@ export default function App() {
       }
       sideNav={
         <SideNav
-          header={<SideNavHeading heading="(유)○○환경" subheading="전남 해솔군 · 폐기물 처리" />}
+          header={<SideNavHeading heading="(유)○○환경" subheading="○○도 해솔군 · 폐기물 처리" />}
           footer={
             <SideNavItem label="설정" icon={<Icon icon={Cog6ToothIcon} />} isSelected={navKey === 'settings'} onClick={() => go('settings')} />
           }
