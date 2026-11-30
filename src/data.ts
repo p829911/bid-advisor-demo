@@ -33,6 +33,7 @@ export type Notice = {
   agencyNote: {past: number; avgBidders: string; topWinner: string; rebid: string};
   history?: string; // 작년에 누가 땄나 · 직전 수행사
   preDeadlines?: {k: string; v: string}[]; // 투찰보다 먼저인 마감
+  phone?: {item: string; status: '확인됨' | '전화 확인' | '해당 없음'; detail: string}[]; // 발주처에 전화로 물어볼 것
 };
 
 export const NOTICES: Notice[] = [
@@ -74,6 +75,14 @@ export const NOTICES: Notice[] = [
       '하도급 금지 · 대금 청구 시 지역개발공채 2.5%',
     ],
     papers: ['계약 7일 이내 착수계·예정공정표·현장대리인 선임계', '안전보건관리 준수 서약서(대표자 서명)', '대금 청구 시 사진·인계서·계량증명서'],
+    phone: [
+      {item: '현장 암롤박스 비치·규격', status: '전화 확인', detail: '항포구 적치장에 암롤박스를 두는지, 10루베/30루베인지 문서에 없음'},
+      {item: '계량 방식·장소·비용', status: '확인됨', detail: '관내 공인계량소, 수수료 업체 부담 [과업지시서]'},
+      {item: '처리 품목·성상', status: '전화 확인', detail: '폐어망·폐목재 혼합 비율, 발포수지 200㎥ 포함 여부'},
+      {item: '반출 일정·작업 시간', status: '전화 확인', detail: '30일 안에 언제부터 반출 가능한지, 주말 작업 여부'},
+      {item: '섬 지역 배편·항만료', status: '전화 확인', detail: '도선비·항만료가 설계에 들어갔는지(설계서 표 비어 있음)'},
+      {item: '차량 진입 톤수', status: '확인됨', detail: '항포구 진입로 25톤 가능 [과업지시서 위치도]'},
+    ],
     attachments: [
       {kind: '공고서', name: '(수의견적) 해양쓰레기 정화사업 ○○읍 폐기물처리 용역.pdf'},
       {kind: '과업지시서', name: '해양쓰레기 정화사업 과업지시서(○○읍).hwpx'},
@@ -200,7 +209,7 @@ export type Alert = {
   id: string;
   channel: '#새공고' | '#개찰결과' | '#리포트';
   at: string;
-  kind: '새 공고' | '정정' | '취소' | '개찰 결과' | '기초금액 발표' | '아침 요약' | '경쟁 업체 낙찰' | '마감 겹침';
+  kind: '새 공고' | '정정' | '취소' | '개찰 결과' | '최종 낙찰' | '기초금액 발표' | '아침 요약' | '경쟁 업체 낙찰' | '마감 겹침';
   phase2?: boolean;
   title: string;
   lines: string[];
@@ -254,7 +263,15 @@ export const ALERTS: Alert[] = [
     at: '어제 11:02',
     kind: '개찰 결과',
     title: '○○리 해안 정화 폐기물처리 용역',
-    lines: ['내 순위 2위 / 참가 4곳', '1순위와 차이 0.12% (약 5.1만 원)', '하한 미달 아님 · 1순위: A업체'],
+    lines: ['내 순위 2위 / 참가 4곳', '1순위와 차이 0.12% (약 5.1만 원)', '하한 미달 아님 · 1순위: A업체', '👀 2순위 — 1순위 적격심사 결과 지켜볼 것 (이 발주처 최근 5년 차순위 낙찰 3/41건)'],
+  },
+  {
+    id: 'a8',
+    channel: '#개찰결과',
+    at: '오늘 10:15',
+    kind: '최종 낙찰',
+    title: '○○리 해안 정화 폐기물처리 용역 — 최종 낙찰 확정',
+    lines: ['🎉 우리 회사 최종 낙찰 (개찰 2위 → 1순위 업체 적격심사 서류 미제출)', '낙찰금액 4,188.5만 원 · 계약 서류 제출 기한 12/09'],
   },
   {
     id: 'a4',
@@ -306,10 +323,11 @@ export const MY_BIDS: MyBid[] = [
 ];
 
 export const AGENCIES = [
-  {id: 'g1', name: '해솔군', notices: 41, bidders: '3.4곳', top: 'A업체 14 · 우리 11 · C업체 7', rebid: '92%', mine: '1순위 11회'},
-  {id: 'g2', name: '바람시', notices: 18, bidders: '11.2곳', top: 'B업체 4 · D업체 3', rebid: '71%', mine: '1순위 1회'},
-  {id: 'g3', name: '남빛군', notices: 9, bidders: '2.8곳', top: 'C업체 3 · 우리 2', rebid: '표본 부족', mine: '1순위 2회'},
-  {id: 'g4', name: '모래군', notices: 12, bidders: '8.5곳', top: 'E업체 3', rebid: '83%', mine: '참여 없음'},
+  {id: 'g1', market: '관내', name: '해솔군', notices: 68, bidders: '3.4곳', top: 'A업체 21 · 우리 18 · C업체 11', second: '3/41', rebid: '— (관내)', mine: '1순위 18회'},
+  {id: 'g3', market: '관내', name: '남빛군', notices: 15, bidders: '2.8곳', top: 'C업체 5 · 우리 3', second: '0/9', rebid: '— (관내)', mine: '1순위 3회'},
+  {id: 'g2', market: '도 단위', name: '바람시', notices: 29, bidders: '11.2곳', top: 'B업체 6 · D업체 4', second: '2/18', rebid: '67% (4/6)', mine: '1순위 1회'},
+  {id: 'g4', market: '도 단위', name: '모래군', notices: 20, bidders: '8.5곳', top: 'E업체 5', second: '1/12', rebid: '20% (1/5) ⚠️', mine: '참여 없음'},
+  {id: 'g5', market: '도 단위', name: '○○도청', notices: 14, bidders: '18.6곳', top: 'F업체 3 · B업체 2', second: '2/14', rebid: '83% (5/6)', mine: '1순위 0회'},
 ];
 
 export const RIVALS = [
@@ -381,6 +399,27 @@ export const MONTHLY_TOP = [
   {id: 't2', rank: 2, name: '우리 회사', wins: 4, region: '해솔군'},
   {id: 't3', rank: 3, name: 'B업체', wins: 3, region: '바람시'},
   {id: 't4', rank: 4, name: 'C업체', wins: 3, region: '남빛군'},
+];
+
+// 가격 참고 지표 (2차, 예시 숫자)
+export const SAJEONG_TREND = [
+  {m: '25.06', v: 100.12}, {m: '25.08', v: 99.84}, {m: '25.10', v: 100.31}, {m: '25.12', v: 99.95},
+  {m: '26.02', v: 100.08}, {m: '26.04', v: 99.71}, {m: '26.06', v: 100.22}, {m: '26.08', v: 99.9}, {m: '26.10', v: 100.05},
+];
+// 업체별 최근 투찰 사정률 구간(주로 쓰는 값)
+export const RIVAL_BANDS = [
+  {name: 'A업체', lo: 99.9, hi: 100.15, main: '100.0~100.1'},
+  {name: 'C업체', lo: 100.2, hi: 100.45, main: '100.3 근처'},
+  {name: 'B업체', lo: 99.6, hi: 99.85, main: '99.7 근처'},
+  {name: '우리 회사', lo: 99.85, hi: 100.3, main: '100.0~100.2'},
+];
+export const GAPS = [
+  {range: '100.16 ~ 100.19%', note: 'A업체 위, C업체 아래 — 최근 2년 이 구간 투찰 0건', pick: '100.17%'},
+  {range: '99.86 ~ 99.89%', note: 'B업체 위, A업체 아래 — 최근 2년 1건', pick: '99.87%'},
+];
+export const SCORECARD = [
+  {market: '관내', period: '최근 24개월', n: 52, actual: 17, gap: 13, mean: 9},
+  {market: '도 단위', period: '최근 24개월', n: 61, actual: 8, gap: 5, mean: 2},
 ];
 
 // 발주처 사정률 분포(보여주기만 — 추천 아님)
