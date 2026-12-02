@@ -73,6 +73,7 @@ import {
   type MyBid,
   type Notice,
   type Verdict,
+  type Judge,
 } from './data';
 
 type Page = 'home' | 'notices' | 'search' | 'detail' | 'schedule' | 'alerts' | 'history' | 'awards' | 'analysis' | 'tools' | 'settings';
@@ -89,10 +90,15 @@ const tick = {fontSize: 'var(--font-size-sm)', fill: C.tick};
 // 공용
 // ---------------------------------------------------------------------------
 
-function verdictBadge(v: Verdict) {
-  if (v === '충족') return <Badge variant="success" label="자격 충족" />;
-  if (v === '미충족') return <Badge variant="error" label="자격 미충족" />;
-  return <Badge variant="warning" label="확인 필요" />;
+function verdictBadge(v: Judge) {
+  if (v === '참가 가능') return <Badge variant="success" label="✅ 참가 가능" />;
+  if (v === '공동수급') return <Badge variant="blue" label="🤝 공동수급으로만 가능" />;
+  if (v === '업종 문의') return <Badge variant="warning" label="📞 업종 문의 여지" />;
+  return <Badge variant="error" label="⛔ 참가 불가" />;
+}
+
+function judgeTone(v: Judge): 'success' | 'warning' | 'error' {
+  return v === '참가 가능' ? 'success' : v === '참가 불가' ? 'error' : 'warning';
 }
 
 function checkBadge(v: Verdict) {
@@ -175,7 +181,7 @@ function StatTile({label, value, hint, tone}: {label: string; value: string; hin
 }
 
 function HomePage({open, go}: {open: (id: string) => void; go: (p: Page) => void}) {
-  const fresh = NOTICES.filter(n => n.verdict !== '미충족').slice(0, 3);
+  const fresh = NOTICES.filter(n => n.verdict !== '참가 불가').slice(0, 3);
   return (
     <VStack gap={8}>
       <VStack gap={1}>
@@ -189,7 +195,7 @@ function HomePage({open, go}: {open: (id: string) => void; go: (p: Page) => void
       </VStack>
 
       <Grid columns={{minWidth: 140, max: 4, repeat: "fit"}} gap={4}>
-        <StatTile tone="blue" label="오늘 새 맞춤 공고" value="6건" hint="바로 가능 2 · 확인 1 · 제외 3" />
+        <StatTile tone="blue" label="오늘 새 맞춤 공고" value="6건" hint="참가 가능 2 · 공동수급 1 · 업종 문의 1 · 제외 2" />
         <StatTile tone="green" label="자격 충족 · 진행 중" value="3건" hint="이번 주 마감 3건" />
         <StatTile tone="orange" label="가장 빠른 마감" value="D-1" hint="참가등록 12/02 18:00" />
         <StatTile tone="purple" label="이번 달 1순위" value="2건" hint="참가 9건 · 관내 2/5" />
@@ -276,6 +282,7 @@ function NoticeCard({n, open}: {n: Notice; open: (id: string) => void}) {
           {n.isNew && <Badge variant="blue" label="새 공고" />}
           {levelBadge(n.perTonLevel)}
           {n.changes.length > 0 && <Badge variant="cyan" label="정정" />}
+          {n.deposit && <Badge variant="orange" label="⚠️ 입찰보증금" />}
         </HStack>
         <VStack gap={1}>
           <Text type="body" weight="semibold">
@@ -290,7 +297,7 @@ function NoticeCard({n, open}: {n: Notice; open: (id: string) => void}) {
         </Text>
         <MetadataList columns={4} orientation="horizontal">
           <MetadataListItem label="기초금액">{won(n.base)}</MetadataListItem>
-          <MetadataListItem label="톤당 단가">{n.perTon ? `${(n.perTon / 10_000).toFixed(1)}만 원` : '-'}</MetadataListItem>
+          <MetadataListItem label="톤당 단가(하한율)">{n.perTon ? `약 ${(n.perTon / 10_000).toFixed(1)}만 원` : '-'}</MetadataListItem>
           <MetadataListItem label="과업량">{n.qty}</MetadataListItem>
           <MetadataListItem label="투찰 마감">{n.deadline}</MetadataListItem>
         </MetadataList>
@@ -300,17 +307,18 @@ function NoticeCard({n, open}: {n: Notice; open: (id: string) => void}) {
 }
 
 function NoticesPage({open}: {open: (id: string) => void}) {
-  const [filter, setFilter] = useState<'all' | Verdict>('all');
+  const [filter, setFilter] = useState<'all' | Judge>('all');
   const rows = NOTICES.filter(n => filter === 'all' || n.verdict === filter);
-  const count = (v: Verdict) => NOTICES.filter(n => n.verdict === v).length;
+  const count = (v: Judge) => NOTICES.filter(n => n.verdict === v).length;
   return (
     <VStack gap={6}>
       <PageTitle title="맞춤 공고" desc="등록한 조건에 맞는 진행 중 공고. 첨부파일 요약과 자격 판정이 끝난 상태로 보여줘요." />
-      <TabList value={filter} onChange={v => setFilter(v as 'all' | Verdict)} hasDivider>
+      <TabList value={filter} onChange={v => setFilter(v as 'all' | Judge)} hasDivider>
         <Tab value="all" label="전체" endContent={<Badge variant="neutral" label={String(NOTICES.length)} />} />
-        <Tab value="충족" label="자격 충족" endContent={<Badge variant="success" label={String(count('충족'))} />} />
-        <Tab value="확인 필요" label="확인 필요" endContent={<Badge variant="warning" label={String(count('확인 필요'))} />} />
-        <Tab value="미충족" label="미충족" endContent={<Badge variant="error" label={String(count('미충족'))} />} />
+        <Tab value="참가 가능" label="참가 가능" endContent={<Badge variant="success" label={String(count('참가 가능'))} />} />
+        <Tab value="공동수급" label="공동수급" endContent={<Badge variant="blue" label={String(count('공동수급'))} />} />
+        <Tab value="업종 문의" label="업종 문의" endContent={<Badge variant="warning" label={String(count('업종 문의'))} />} />
+        <Tab value="참가 불가" label="참가 불가" endContent={<Badge variant="error" label={String(count('참가 불가'))} />} />
       </TabList>
       <VStack gap={4}>
         {rows.map(n => (
@@ -335,6 +343,8 @@ function DetailPage({notice, back}: {notice: Notice; back: () => void}) {
 
   const main = (
     <VStack gap={5}>
+      {notice.deposit && <Banner status="warning" title="⚠️ 입찰보증금 사전 납부" description={notice.deposit} />}
+      {notice.joint && <Banner status="info" title="🤝 공동수급으로만 참여 가능" description={notice.joint} />}
       {notice.changes.length > 0 && (
         <Banner status="info" title="정정 공고가 있어요" description={notice.changes.map(c => `${c.at} ${c.item}: ${c.before} → ${c.after}`).join(' / ')} />
       )}
@@ -345,7 +355,7 @@ function DetailPage({notice, back}: {notice: Notice; back: () => void}) {
             <Heading level={4}>자격 자동 대조</Heading>
             {verdictBadge(notice.verdict)}
           </HStack>
-          <ProgressBar label={`조건 ${notice.checks.length}개 중 ${ok}개 충족`} value={ok} max={notice.checks.length} hasValueLabel formatValueLabel={(v, m) => `${v}/${m}`} variant={notice.verdict === '미충족' ? 'error' : notice.verdict === '충족' ? 'success' : 'warning'} />
+          <ProgressBar label={`조건 ${notice.checks.length}개 중 ${ok}개 충족`} value={ok} max={notice.checks.length} hasValueLabel formatValueLabel={(v, m) => `${v}/${m}`} variant={judgeTone(notice.verdict)} />
           <List density="compact">
             {notice.checks.map(c => (
               <ListItem
@@ -463,7 +473,7 @@ function DetailPage({notice, back}: {notice: Notice; back: () => void}) {
           <Heading level={4}>핵심 정보</Heading>
           <MetadataList label={{position: 'start', width: 84}}>
             <MetadataListItem label="기초금액">{won(notice.base)}</MetadataListItem>
-            <MetadataListItem label="톤당 단가">{notice.perTon ? `${(notice.perTon / 10_000).toFixed(1)}만 원` : '-'}</MetadataListItem>
+            <MetadataListItem label="톤당 단가">{notice.perTon ? `약 ${(notice.perTon / 10_000).toFixed(1)}만 원 (기초금액×하한율÷물량)` : '-'}</MetadataListItem>
             <MetadataListItem label="과업량">{notice.qty}</MetadataListItem>
             <MetadataListItem label="투찰 마감">
               <HStack gap={2} vAlign="center">
@@ -472,6 +482,7 @@ function DetailPage({notice, back}: {notice: Notice; back: () => void}) {
               </HStack>
             </MetadataListItem>
             <MetadataListItem label="개찰">{notice.opening}</MetadataListItem>
+            <MetadataListItem label="적격심사">{notice.screening ?? '공고문에 없음'}</MetadataListItem>
           </MetadataList>
           <Button label="나라장터 원문 열기" onClick={() => showToast({body: '데모: 나라장터 공고 페이지로 이동해요', uniqueID: 'g2b'})} />
         </VStack>
@@ -932,7 +943,7 @@ function SearchPage({open}: {open: (id: string) => void}) {
   const [tab, setTab] = useState('all');
   const [q, setQ] = useState('폐기물');
   const [paste, setPaste] = useState('');
-  const verdictCell = (v: Verdict | '-') => (v === '-' ? <Text type="body">-</Text> : verdictBadge(v));
+  const verdictCell = (v: Judge | '-') => (v === '-' ? <Text type="body">-</Text> : verdictBadge(v));
   return (
     <VStack gap={6}>
       <PageTitle title="공고 검색" desc="맞춤 조건 밖의 공고까지 직접 찾아요. 검색 결과에도 자격 판정이 붙어요." />
@@ -1365,7 +1376,7 @@ export default function App() {
       height="auto"
       variant="wash"
       contentPadding={8}
-      banner={<Banner status="warning" title="완성 화면 예시(데모)" description="기관·업체 이름과 숫자는 모두 예시예요. PRD v1.2 기준." />}
+      banner={<Banner status="warning" title="완성 화면 예시(데모)" description="기관·업체 이름과 숫자는 모두 예시예요. PRD v1.3 기준." />}
       topNav={
         <TopNav
           heading={

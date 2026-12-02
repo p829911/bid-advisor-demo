@@ -2,6 +2,8 @@
 // 실제 서비스에서는 나라장터 입찰공고·낙찰정보 API와 첨부파일 AI 요약으로 채운다.
 
 export type Verdict = '충족' | '확인 필요' | '미충족';
+// 공고 단위 자격 판정 4단계 (PRD v1.3)
+export type Judge = '참가 가능' | '공동수급' | '업종 문의' | '참가 불가';
 
 export type Check = {item: string; verdict: Verdict; why: string};
 export type SummaryRow = {k: string; v: string; src: string};
@@ -21,8 +23,11 @@ export type Notice = {
   deadline: string;
   dday: number;
   opening: string;
-  verdict: Verdict;
+  verdict: Judge;
   oneLine: string;
+  screening?: string; // 적격심사 대상·기준
+  deposit?: string; // 입찰보증금 사전 납부 (있을 때만)
+  joint?: string; // 공동수급 짝 업종
   isNew?: boolean;
   checks: Check[];
   summary: SummaryRow[];
@@ -45,13 +50,14 @@ export const NOTICES: Notice[] = [
     posted: '12.01 (화) 14:33',
     base: 50_000_000,
     qty: '폐합성수지 125톤 · 발포수지 150㎥',
-    perTon: 400_000,
+    perTon: 350_980,
     perTonLevel: '보통',
     deadline: '12.04 (금) 12:00',
     dday: 3,
     opening: '12.04 (금) 13:00',
-    verdict: '확인 필요',
+    verdict: '참가 가능',
     oneLine: '○○면 해안 해양쓰레기 상차·운반·처리, 45일. 섬 지역이라 해상 운송 여부 확인 필요.',
+    screening: '대상 아님 (소액수의견적)',
     isNew: true,
     checks: [
       {item: '소재지(해솔군)', verdict: '충족', why: '본점 소재지 일치'},
@@ -105,12 +111,14 @@ export const NOTICES: Notice[] = [
     posted: '11.30 (월) 10:12',
     base: 126_500_000,
     qty: '폐어구·폐스티로폼 230톤',
-    perTon: 550_000,
+    perTon: 482_590,
     perTonLevel: '높음',
     deadline: '12.08 (화) 10:00',
     dday: 7,
     opening: '12.08 (화) 11:00',
-    verdict: '충족',
+    verdict: '참가 가능',
+    screening: '대상 · ○○도 일반용역 적격심사 세부기준',
+    deposit: '입찰금액의 5% 이상, 개찰 전일 18:00까지 현금 납부 [입찰공고문 7항]',
     oneLine: '바람시 해안가 5개 구역 폐어구 수거·처리, 60일. 단가가 비슷한 공고보다 높은 편.',
     isNew: true,
     checks: [
@@ -145,16 +153,18 @@ export const NOTICES: Notice[] = [
     posted: '11.29 (일) 16:05',
     base: 31_900_000,
     qty: '침적쓰레기 85톤',
-    perTon: 375_294,
+    perTon: 329_300,
     perTonLevel: '낮음',
     deadline: '12.03 (목) 10:00',
     dday: 2,
     opening: '12.03 (목) 11:00',
-    verdict: '충족',
-    oneLine: '항내 침적쓰레기 인양·처리, 45일. 톤당 단가가 비슷한 공고보다 낮음 — 수익성 확인.',
+    verdict: '공동수급',
+    joint: '중간처분업(소각) 업체가 대표사, 우리는 수집·운반 분담',
+    screening: '대상 · 조달청 일반용역 적격심사 세부기준',
+    oneLine: '항내 침적쓰레기 인양·소각 처리, 45일. 소각 처분업 필수 — 공동수급으로만 참여 가능.',
     checks: [
       {item: '지역', verdict: '충족', why: '해솔군 포함'},
-      {item: '처리업 허가', verdict: '충족', why: '보유 처리업 허가 일치'},
+      {item: '주 업종(재활용업)', verdict: '미충족', why: '참가자격에 없음 — 소각 처분업 필수, 수집·운반업은 공동수급 구성원으로만'},
       {item: '수집·운반업 허가', verdict: '충족', why: '보유'},
       {item: '장비', verdict: '충족', why: '조건 없음 (인양 선박은 발주처 제공)'},
     ],
@@ -182,16 +192,16 @@ export const NOTICES: Notice[] = [
     posted: '11.29 (일) 11:20',
     base: 35_000_000,
     qty: '건설폐기물 320톤',
-    perTon: 109_375,
+    perTon: 95_970,
     perTonLevel: null,
     deadline: '12.05 (토) 10:00',
     dday: 4,
     opening: '12.05 (토) 11:00',
-    verdict: '미충족',
-    oneLine: '건설폐기물 운반·처리. 청솔군 소재 + 건설폐기물 처리업 허가 필요 — 참가 불가.',
+    verdict: '참가 불가',
+    oneLine: '건설폐기물(폐콘크리트) 운반·처리. 청솔군 소재 + 허가 품목 밖 — 참가 불가.',
     checks: [
       {item: '소재지(청솔군)', verdict: '미충족', why: '본점 소재지 다름'},
-      {item: '건설폐기물 중간처리업', verdict: '미충족', why: '해당 허가 없음'},
+      {item: '처리 품목', verdict: '미충족', why: '폐콘크리트·폐아스콘 — 허가 영업대상 품목 밖'},
     ],
     summary: [
       {k: '금액', v: '기초금액 3,500만 원(부가세 포함)', src: '공고서'},
@@ -218,12 +228,20 @@ export type Alert = {
 
 export const ALERTS: Alert[] = [
   {
+    id: 'a9',
+    channel: '#새공고',
+    at: '오늘 13:05',
+    kind: '새 공고',
+    title: '📞 하천 정비 폐목재·폐합성수지 처리 용역',
+    lines: ['모래군 · 기초금액 2,200만 원 · 마감 D-6', '업종 문의 여지 — 참가자격이 건설폐기물 중간처리업만, 처리 품목(폐목재·폐합성수지)은 허가 안', '☎️ 물어볼 것: 재활용업 참가 가능 여부 (재공고되면 다시 알려드려요)'],
+  },
+  {
     id: 'a0',
     channel: '#새공고',
     at: '오늘 08:00',
     kind: '아침 요약',
     title: '오늘 맞춤 공고 6건',
-    lines: ['✅ 바로 가능 2건 — 폐어구 집중수거(바람시, D-7) · 침적쓰레기(남빛군, D-2)', '⚠️ 확인 필요 1건 — ○○읍 해양쓰레기(해솔군): 처리 품목 확인', '⛔ 제외 3건 — 소재지 제한 2건(청솔군·○○시), 건설폐기물 허가 필요 1건', '📅 오늘 마감 없음 · 내일 참가등록 마감 1건'],
+    lines: ['✅ 참가 가능 2건 — 폐어구 집중수거(바람시, D-7, ⚠️ 입찰보증금 사전 납부) · ○○읍 해양쓰레기(해솔군, D-3)', '🤝 공동수급으로만 가능 1건(참고) — 침적쓰레기(남빛군): 소각 처분업 대표사 필요', '📞 업종 문의 여지 1건 — 하천 폐목재(모래군): 건설폐기물 중간처리업만 요구, 품목은 허가 안', '⛔ 제외 2건 — 소재지 제한 1건(청솔군), 허가 품목 밖 1건', '📅 오늘 마감 없음 · 내일 참가등록 마감 1건'],
   },
   {
     id: 'a5',
@@ -244,7 +262,7 @@ export const ALERTS: Alert[] = [
       '해솔군 · 기초금액 5,000만 원 · 마감 D-3 (12/04 12:00)',
       '톤당 단가 약 40만 원 · 계량: 지정 계량소, 업체 부담',
       '기간 45일 · 위치 ○○면 해안 (섬 지역 — 해상 운송 확인)',
-      '자격 ✅ 지역 · ✅ 허가 · ⚠️ 처리 품목(혼합 폐기물) 확인',
+      '자격 ✅ 참가 가능 · 적격심사 대상 아님 · ☎️ 처리 품목 혼합 비율 확인',
     ],
     noticeId: 'n1',
   },
@@ -353,13 +371,13 @@ export const won = (n: number) =>
 
 // ---- 기능 매트릭스 반영(PRD v1.1) 추가 예시 데이터 ----
 
-export type SearchRow = {id: string; title: string; agency: string; method: string; base: number; deadline: string; verdict: Verdict | '-'};
+export type SearchRow = {id: string; title: string; agency: string; method: string; base: number; deadline: string; verdict: Judge | '-'};
 export const SEARCH_ROWS: SearchRow[] = [
-  {id: 's1', title: '2027년 해양쓰레기 정화사업 ○○읍 폐기물처리 용역', agency: '해솔군', method: '소액수의견적', base: 50_000_000, deadline: '12.04', verdict: '확인 필요'},
-  {id: 's2', title: '해안가 폐어구 집중수거 처리 용역', agency: '바람시', method: '일반경쟁', base: 126_500_000, deadline: '12.08', verdict: '충족'},
-  {id: 's3', title: '○○항 침적쓰레기 수거 처리 용역', agency: '남빛군', method: '소액수의견적', base: 31_900_000, deadline: '12.03', verdict: '충족'},
-  {id: 's4', title: '공원 임목폐기물 처리 용역', agency: '모래군', method: '일반경쟁', base: 22_000_000, deadline: '12.07', verdict: '충족'},
-  {id: 's5', title: '석면해체 지정폐기물 처리 용역', agency: '○○교육지원청', method: '수의계약', base: 18_400_000, deadline: '12.06', verdict: '미충족'},
+  {id: 's1', title: '2027년 해양쓰레기 정화사업 ○○읍 폐기물처리 용역', agency: '해솔군', method: '소액수의견적', base: 50_000_000, deadline: '12.04', verdict: '참가 가능'},
+  {id: 's2', title: '해안가 폐어구 집중수거 처리 용역', agency: '바람시', method: '일반경쟁', base: 126_500_000, deadline: '12.08', verdict: '참가 가능'},
+  {id: 's3', title: '○○항 침적쓰레기 수거 처리 용역', agency: '남빛군', method: '소액수의견적', base: 31_900_000, deadline: '12.03', verdict: '공동수급'},
+  {id: 's4', title: '하천 정비 폐목재·폐합성수지 처리 용역(건설폐기물 중간처리업)', agency: '모래군', method: '일반경쟁', base: 22_000_000, deadline: '12.07', verdict: '업종 문의'},
+  {id: 's5', title: '석면해체 지정폐기물 처리 용역', agency: '○○교육지원청', method: '수의계약', base: 18_400_000, deadline: '12.06', verdict: '참가 불가'},
 ];
 
 export type PreSpec = {id: string; stage: '발주계획' | '사전규격' | '본공고'; title: string; agency: string; when: string; note: string};
