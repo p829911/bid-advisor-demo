@@ -463,3 +463,42 @@ export const LOWER_RATES = [
   {id: 'l3', org: '조달청 일반용역', range: '고시금액 미만', rate: '87.745%'},
   {id: 'l4', org: '소액수의견적', range: '2인 이상 견적', rate: '88%'},
 ];
+
+// ---------- 입찰 브리핑 (2차) 예시 데이터: 가상 발주처 '해솔군' 관내 최근 20건 ----------
+function rng(seed: number) {
+  let t = seed;
+  return () => {
+    t = (t * 1664525 + 1013904223) % 4294967296;
+    return t / 4294967296;
+  };
+}
+export type PastAuction = {date: string; s: number; bids: {corp: string; x: number}[]};
+const R = rng(7);
+const BRIEF_RIVALS: [string, number, number][] = [
+  ['A업체', 100.1, 0.45],
+  ['B업체', 99.95, 0.35],
+  ['C업체', 100.0, 0.3],
+  ['D업체', 100.4, 0.5],
+];
+export const BRIEF_PAST: PastAuction[] = Array.from({length: 20}, (_, i) => {
+  const s = 99.75 + (i / 19) * 0.45 + (R() - 0.5) * 0.9;
+  const bids = BRIEF_RIVALS.filter((_r, j) => j < 3 || R() > 0.5).map(([corp, m, w]) => ({corp, x: +(m + (R() - 0.5) * 2 * w).toFixed(2)}));
+  const month = 1 + Math.floor(i / 2);
+  return {date: `2026.${String(month).padStart(2, '0')}`, s: +s.toFixed(2), bids};
+});
+export const BRIEF = {
+  agency: '해솔군',
+  region: '관내' as const,
+  avgCnt: 4.0,
+  secondRate: '0.9% (5년 435건 중 4건)',
+  rebid: '관내라 표시 안 함(단골 업체가 늘 참여)',
+  score12: {actual: 21, gap: 13, mean: 10, n: 65},
+  warnScore: {period: '2024년 이후', actual: 55, follow: 58, missActual: 48, missFollow: 34},
+  riskTable: [
+    {band: '0~20%', miss: 3},
+    {band: '20~40%', miss: 23},
+    {band: '40~60%', miss: 46},
+    {band: '60~80%', miss: 63},
+    {band: '80~100%', miss: 91},
+  ],
+};

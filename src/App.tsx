@@ -74,6 +74,8 @@ import {
   type Notice,
   type Verdict,
   type Judge,
+  BRIEF,
+  BRIEF_PAST,
 } from './data';
 
 type Page = 'home' | 'notices' | 'search' | 'detail' | 'schedule' | 'alerts' | 'history' | 'awards' | 'analysis' | 'tools' | 'settings';
@@ -333,11 +335,140 @@ function NoticesPage({open}: {open: (id: string) => void}) {
 // 공고 상세
 // ---------------------------------------------------------------------------
 
+
+// ---------- 입찰 브리핑 (2차) ----------
+function briefOutcome(p: (typeof BRIEF_PAST)[number], x: number): number | '미달' {
+  if (x < p.s) return '미달';
+  return 1 + p.bids.filter(b => b.x >= p.s && b.x < x).length;
+}
+
+function BriefingTab() {
+  const [val, setVal] = useState('99.48');
+  const x = parseFloat(val);
+  const valid = !Number.isNaN(x) && x > 90 && x < 110;
+  const past = BRIEF_PAST;
+  const sList = past.map(p => p.s);
+  const sorted = [...sList].sort((p, q) => p - q);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const lo = sorted[2];
+  const hi = sorted[sorted.length - 3];
+  const recent = sList.slice(-10);
+  const recentAvg = recent.reduce((p, q) => p + q, 0) / recent.length;
+  const outs = valid ? past.map(p => briefOutcome(p, x)) : [];
+  const wins = outs.filter(o => o === 1).length;
+  const r23 = outs.filter(o => o === 2 || o === 3).length;
+  const miss = outs.filter(o => o === '미달').length;
+  const risk = valid ? Math.round((sList.filter(s => s > x).length / sList.length) * 100) : 0;
+  const riskTone: 'success' | 'warning' | 'error' = risk >= 60 ? 'error' : risk >= 40 ? 'warning' : 'success';
+  const rivals = ['A업체', 'B업체', 'C업체', 'D업체'].map(corp => {
+    const xs = past.flatMap(p => p.bids.filter(b => b.corp === corp).map(b => b.x)).sort((p, q) => p - q);
+    const w = past.filter(p => {
+      const ok = p.bids.filter(b => b.x >= p.s).sort((m, n) => m.x - n.x);
+      return ok[0]?.corp === corp;
+    }).length;
+    return {corp, n: xs.length, w, lo: xs[Math.floor(xs.length / 4)], hi: xs[Math.floor((xs.length * 3) / 4)]};
+  });
+  const trend = past.map((p, i) => ({i: i + 1, d: p.date, s: p.s}));
+  // 빈 구간: 0.01 간격으로 최근 20건에 똑같이 넣었다면 1순위가 가장 많았던 구간
+  const grid = Array.from({length: 201}, (_, i) => +(99 + i * 0.01).toFixed(2));
+  const sc = grid.map(g => past.filter(p => briefOutcome(p, g) === 1).length);
+  const best = Math.max(...sc);
+  const bestVals = grid.filter((_g, i) => sc[i] === best);
+  const tick = {fontSize: 12};
+
+  return (
+    <VStack gap={5}>
+      <Banner status="info" title="입찰 브리핑 — 참고용, 과거엔 이랬어요" description={`${BRIEF.agency} ${BRIEF.region} 관련 공고 최근 ${past.length}건(개찰 전 데이터만). 값은 대표님이 정하고, 여기선 근거와 점검 결과만 보여드려요.`} />
+      <Card padding={5}>
+        <VStack gap={3}>
+          <Heading level={3}>① 이 발주처 예가는 어디서 나왔나</Heading>
+          <MetadataList>
+            <MetadataListItem label="가운데 값">{median.toFixed(2)}%</MetadataListItem>
+            <MetadataListItem label="10건 중 8건">{lo.toFixed(2)} ~ {hi.toFixed(2)}%</MetadataListItem>
+            <MetadataListItem label="최근 10건 평균">{recentAvg.toFixed(2)}% {recentAvg > median ? '— 위로 올라오는 중' : ''}</MetadataListItem>
+          </MetadataList>
+          <ResponsiveContainer width="100%" height={180}>
+            <LineChart data={trend} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
+              <CartesianGrid vertical={false} />
+              <XAxis dataKey="d" tick={tick} axisLine={false} tickLine={false} />
+              <YAxis tick={tick} axisLine={false} tickLine={false} width={56} domain={[99, 101]} unit="%" />
+              <Tooltip />
+              {valid && <ReferenceLine y={x} stroke="#dc2626" strokeDasharray="4 3" label={{value: '입력한 값', fontSize: 11, position: 'insideTopLeft'}} />}
+              <Line isAnimationActive={false} type="monotone" dataKey="s" stroke="#2563eb" strokeWidth={2} dot={{r: 3}} name="예가 사정률(%)" />
+            </LineChart>
+          </ResponsiveContainer>
+        </VStack>
+      </Card>
+      <Card padding={5}>
+        <VStack gap={3}>
+          <Heading level={3}>② 누가 들어올 것 같나</Heading>
+          <Text type="body">평균 {BRIEF.avgCnt.toFixed(0)}곳 참여 — 공평하게 나누면 {BRIEF.avgCnt.toFixed(0)}번에 1번꼴(약 {Math.round(100 / BRIEF.avgCnt)}%)</Text>
+          <Table
+            data={rivals}
+            columns={[
+              {key: 'corp', header: '업체'},
+              {key: 'n', header: '참여', renderCell: r => `${r.n}회`},
+              {key: 'w', header: '1순위', renderCell: r => `${r.w}회`},
+              {key: 'lo', header: '주로 쓰는 값(가운데 절반)', renderCell: r => `${r.lo?.toFixed(2)} ~ ${r.hi?.toFixed(2)}%`},
+            ] as TableColumn<(typeof rivals)[number]>[]}
+          />
+          <Text type="supporting" color="secondary">지난 공개 개찰 결과 기준이에요. 이번 공고에서 누가 얼마를 쓸지는 알 수 없어요.</Text>
+        </VStack>
+      </Card>
+      <Card padding={5}>
+        <VStack gap={3}>
+          <Heading level={3}>③ 이 값이었다면</Heading>
+          <TextInput label="넣을 값(사정률 %)" value={val} onChange={setVal} />
+          {valid && (
+            <>
+              <HStack gap={4} wrap="wrap">
+                <StatTile tone="green" label="1순위였을 횟수" value={`${wins}번`} hint={`최근 ${past.length}건 중`} />
+                <StatTile tone="blue" label="2~3순위" value={`${r23}번`} hint="차순위 낙찰 가능성" />
+                <StatTile tone="orange" label="하한 미달" value={`${miss}번`} hint="예가가 더 높게 나옴" />
+              </HStack>
+              <ProgressBar label={`하한 미달 위험 ${risk}%`} value={risk} max={100} variant={riskTone} />
+              {risk >= 60 && <Banner status="warning" title={`⚠️ 하한 미달 위험 ${risk}%`} description="최근 이 발주처 예가가 이 값보다 높게 나온 경우가 많아요. 5년 기록에서 위험 80% 이상인 값은 실제로 10번 중 9번 미달이었어요." />}
+              <Text type="supporting" color="secondary">
+                위험 구간별 실제 미달(관내 5년 기록): {BRIEF.riskTable.map(r => `${r.band} → ${r.miss}%`).join(' · ')}
+              </Text>
+              <Text type="supporting" color="secondary">
+                관내 성적표: 위험이 높을 때 값을 낮췄다면 {BRIEF.warnScore.period} 1순위 {BRIEF.warnScore.actual}→{BRIEF.warnScore.follow}번, 하한 미달 {BRIEF.warnScore.missActual}→{BRIEF.warnScore.missFollow}번. 도 단위 입찰은 값을 올리면 위쪽 경쟁에서 져서 위험 정보만 보여드려요.
+              </Text>
+            </>
+          )}
+        </VStack>
+      </Card>
+      <Card padding={5}>
+        <VStack gap={3}>
+          <Heading level={3}>④ 빈 구간 후보 (참고)</Heading>
+          <Text type="body">최근 {past.length}건에 똑같이 넣었다면 1순위가 가장 많았을 값: {bestVals[0].toFixed(2)} ~ {bestVals[bestVals.length - 1].toFixed(2)}% ({best}번)</Text>
+          <HStack gap={4} wrap="wrap">
+            <StatTile tone="green" label="대표님 실제" value={`${BRIEF.score12.actual}번`} hint={`최근 12개월 ${BRIEF.score12.n}건`} />
+            <StatTile tone="blue" label="빈 구간 방식" value={`${BRIEF.score12.gap}번`} hint="같은 기간" />
+            <StatTile tone="purple" label="평균값 방식" value={`${BRIEF.score12.mean}번`} hint="같은 기간" />
+          </HStack>
+          <Text type="supporting" color="secondary">판이 바뀌면 빈 구간은 금방 사라져요. 성적표는 매달 1일 다시 계산해요. 이 값을 쓰라는 뜻이 아니에요.</Text>
+        </VStack>
+      </Card>
+      <Card padding={5}>
+        <VStack gap={3}>
+          <Heading level={3}>⑤ 1순위가 끝이 아닌 곳 · 남는 일인가</Heading>
+          <MetadataList>
+            <MetadataListItem label="차순위 낙찰">{BRIEF.secondRate} — 거의 1순위 그대로 낙찰</MetadataListItem>
+            <MetadataListItem label="재투찰률">{BRIEF.rebid}</MetadataListItem>
+          </MetadataList>
+        </VStack>
+      </Card>
+    </VStack>
+  );
+}
+
 function DetailPage({notice, back}: {notice: Notice; back: () => void}) {
   const showToast = useToast();
   const isMobile = useMediaQuery('(max-width: 900px)', true);
   const [decision, setDecision] = useState('검토 중');
   const [memo, setMemo] = useState('');
+  const [dtab, setDtab] = useState('summary');
 
   const ok = notice.checks.filter(c => c.verdict === '충족').length;
 
@@ -557,7 +688,13 @@ function DetailPage({notice, back}: {notice: Notice; back: () => void}) {
           {notice.oneLine}
         </Text>
       </VStack>
-      {isMobile ? (
+      <TabList value={dtab} onChange={v => setDtab(v)} hasDivider>
+        <Tab value="summary" label="공고 요약" />
+        <Tab value="brief" label="입찰 브리핑" endContent={<Badge variant="purple" label="2차" />} />
+      </TabList>
+      {dtab === 'brief' ? (
+        <BriefingTab />
+      ) : isMobile ? (
         <VStack gap={5}>
           {main}
           {rail}
@@ -1376,7 +1513,7 @@ export default function App() {
       height="auto"
       variant="wash"
       contentPadding={8}
-      banner={<Banner status="warning" title="완성 화면 예시(데모)" description="기관·업체 이름과 숫자는 모두 예시예요. PRD v1.3 기준." />}
+      banner={<Banner status="warning" title="완성 화면 예시(데모)" description="기관·업체 이름과 숫자는 모두 예시예요. PRD v1.3.1 기준." />}
       topNav={
         <TopNav
           heading={
