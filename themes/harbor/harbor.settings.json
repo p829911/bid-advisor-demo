@@ -1,0 +1,155 @@
+{
+  "name": "harbor",
+  "like": "neutral",
+  "mode": "both",
+  "settings": [
+    {
+      "thing": "accent",
+      "value": "#1d4f91",
+      "source": "dial"
+    },
+    {
+      "thing": "neutral",
+      "value": "#5f6b7a",
+      "source": "dial"
+    },
+    {
+      "thing": "headings",
+      "value": "semibold",
+      "source": "dial",
+      "axis": "weight"
+    },
+    {
+      "thing": "corners",
+      "value": "small",
+      "source": "dial"
+    },
+    {
+      "thing": "surfaces",
+      "value": "outlined",
+      "source": "dial"
+    },
+    {
+      "thing": "text-size",
+      "value": "larger",
+      "source": "dial"
+    },
+    {
+      "thing": "--text-heading-1-size",
+      "value": "1.75rem",
+      "source": "token"
+    },
+    {
+      "thing": "--text-heading-2-size",
+      "value": "1.1875rem",
+      "source": "token"
+    },
+    {
+      "thing": "--text-heading-3-size",
+      "value": "1.0625rem",
+      "source": "token"
+    },
+    {
+      "thing": "--text-heading-4-size",
+      "value": "1rem",
+      "source": "token"
+    },
+    {
+      "thing": "font-variant-numeric",
+      "value": "tabular-nums",
+      "source": "property",
+      "on": "table-row"
+    },
+    {
+      "thing": "font-variant-numeric",
+      "value": "tabular-nums",
+      "source": "property",
+      "on": "metadata-list"
+    },
+    {
+      "thing": "font-variant-numeric",
+      "value": "tabular-nums",
+      "source": "property",
+      "on": "app-shell"
+    },
+    {
+      "thing": "color",
+      "value": "var(--color-text-accent)",
+      "source": "property",
+      "on": "side-nav-item",
+      "state": "selected"
+    },
+    {
+      "thing": "background-color",
+      "value": "var(--color-accent-muted)",
+      "source": "property",
+      "on": "side-nav-item",
+      "state": "selected"
+    },
+    {
+      "thing": "font-weight",
+      "value": "600",
+      "source": "property",
+      "on": "side-nav-item",
+      "state": "selected"
+    },
+    {
+      "thing": "vibrancy",
+      "value": "40",
+      "source": "dial"
+    },
+    {
+      "thing": "success",
+      "value": "#2f7d4f",
+      "source": "dial"
+    },
+    {
+      "thing": "danger",
+      "value": "#b42318",
+      "source": "dial"
+    },
+    {
+      "thing": "info",
+      "value": "#2a62b0",
+      "source": "dial"
+    },
+    {
+      "thing": "warning",
+      "value": "#b07a10",
+      "source": "dial"
+    },
+    {
+      "thing": "background-color",
+      "value": "#fbf3df",
+      "source": "property",
+      "on": "banner",
+      "when": "status:warning",
+      "mode": "light"
+    },
+    {
+      "thing": "padding-block",
+      "value": "2px",
+      "source": "property",
+      "on": "badge"
+    },
+    {
+      "thing": "height",
+      "value": "auto",
+      "source": "property",
+      "on": "badge"
+    },
+    {
+      "thing": "word-break",
+      "value": "keep-all",
+      "source": "property",
+      "on": "app-shell"
+    },
+    {
+      "thing": "font",
+      "value": "Pretendard, system-ui, sans-serif",
+      "source": "dial"
+    }
+  ],
+  "lifted": [],
+  "palette": "06e62da035461d31f3867f6d70de317e94f7aa5d0cf60bd67908b672bdc46098"
+}
