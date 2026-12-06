@@ -343,7 +343,7 @@ function briefOutcome(p: (typeof BRIEF_PAST)[number], x: number): number | '미�
 }
 
 function BriefingTab() {
-  const [val, setVal] = useState('99.48');
+  const [val, setVal] = useState('99.95');
   const x = parseFloat(val);
   const valid = !Number.isNaN(x) && x > 90 && x < 110;
   const past = BRIEF_PAST;
@@ -432,7 +432,7 @@ function BriefingTab() {
                 위험 구간별 실제 미달(관내 5년 기록): {BRIEF.riskTable.map(r => `${r.band} → ${r.miss}%`).join(' · ')}
               </Text>
               <Text type="supporting" color="secondary">
-                관내 성적표: 위험이 높을 때 값을 낮췄다면 {BRIEF.warnScore.period} 1순위 {BRIEF.warnScore.actual}→{BRIEF.warnScore.follow}번, 하한 미달 {BRIEF.warnScore.missActual}→{BRIEF.warnScore.missFollow}번. 도 단위 입찰은 값을 올리면 위쪽 경쟁에서 져서 위험 정보만 보여드려요.
+                관내 성적표: 위험이 높을 때 값을 위험 40%까지 높였다면 {BRIEF.warnScore.period} 1순위 {BRIEF.warnScore.actual}→{BRIEF.warnScore.follow}번, 하한 미달 {BRIEF.warnScore.missActual}→{BRIEF.warnScore.missFollow}번. 도 단위 입찰은 값을 올리면 위쪽 경쟁에서 져서 위험 정보만 보여드려요.
               </Text>
             </>
           )}
@@ -441,7 +441,7 @@ function BriefingTab() {
       <Card padding={5}>
         <VStack gap={3}>
           <Heading level={3}>④ 빈 구간 후보 (참고)</Heading>
-          <Text type="body">최근 {past.length}건에 똑같이 넣었다면 1순위가 가장 많았을 값: {bestVals[0].toFixed(2)} ~ {bestVals[bestVals.length - 1].toFixed(2)}% ({best}번)</Text>
+          <Text type="body">최근 {past.length}건에 똑같이 넣었다면 1순위가 가장 많았을 값: {bestVals[0] === bestVals[bestVals.length - 1] ? bestVals[0].toFixed(2) : `${bestVals[0].toFixed(2)} ~ ${bestVals[bestVals.length - 1].toFixed(2)}`}% ({best}번)</Text>
           <HStack gap={4} wrap="wrap">
             <StatTile tone="green" label="대표님 실제" value={`${BRIEF.score12.actual}번`} hint={`최근 12개월 ${BRIEF.score12.n}건`} />
             <StatTile tone="blue" label="빈 구간 방식" value={`${BRIEF.score12.gap}번`} hint="같은 기간" />
