@@ -110,6 +110,12 @@ const JUDGE_LABEL: Record<Judge, string> = {
   '참가 불가': '참가 불가',
 };
 
+/** 사정률 표기: 인포21C처럼 (값 − 100)을 소수 넷째 자리로. 99.4766 → -0.5234, 100.1743 → 0.1743 */
+function sj4(v: number): string {
+  const dlt = v - 100;
+  return (Math.abs(dlt) < 0.00005 ? 0 : dlt).toFixed(4);
+}
+
 function verdictBadge(v: Judge) {
   const variant = v === '참가 가능' ? 'green' : v === '공동수급' ? 'blue' : v === '업종 문의' ? 'orange' : 'red';
   return <Badge variant={variant} label={JUDGE_LABEL[v]} />;
@@ -469,9 +475,10 @@ function briefOutcome(p: (typeof BRIEF_PAST)[number], x: number): number | '미�
 
 function BriefingTab() {
   const narrow = useNarrow();
-  const [val, setVal] = useState('99.95');
-  const x = parseFloat(val);
-  const valid = !Number.isNaN(x) && x > 90 && x < 110;
+  const [val, setVal] = useState('-0.0500');
+  const [allRivals, setAllRivals] = useState(false);
+  const x = 100 + parseFloat(val);
+  const valid = !Number.isNaN(x) && Math.abs(x - 100) < 10;
   const past = BRIEF_PAST;
   const sList = past.map(p => p.s);
   const sorted = [...sList].sort((p, q) => p - q);
@@ -494,7 +501,12 @@ function BriefingTab() {
     }).length;
     return {corp, n: xs.length, w, lo: xs[Math.floor(xs.length / 4)], hi: xs[Math.floor((xs.length * 3) / 4)]};
   });
-  const trend = past.map((p, i) => ({i: i + 1, d: p.date, s: p.s}));
+  const trend = past.map((p, i) => ({i: i + 1, d: p.date, s: +(p.s - 100).toFixed(4)}));
+  const dist = (() => {
+    const all = past.flatMap(p => p.bids.map(b => b.x - 100));
+    const bins = Array.from({length: 9}, (_, k) => -0.8 + k * 0.2);
+    return bins.map(b0 => ({bin: b0.toFixed(1), n: all.filter(v => v >= b0 - 0.1 && v < b0 + 0.1).length}));
+  })();
   // 빈 구간: 0.01 간격으로 최근 20건에 똑같이 넣었다면 1순위가 가장 많았던 구간
   const grid = Array.from({length: 201}, (_, i) => +(99 + i * 0.01).toFixed(2));
   const sc = grid.map(g => past.filter(p => briefOutcome(p, g) === 1).length);
@@ -510,22 +522,22 @@ function BriefingTab() {
       />
       <Panel title="① 이 발주처 예가는 어디서 나왔나">
         <MetadataList columns={3} orientation="horizontal">
-          <MetadataListItem label="가운데 값">{median.toFixed(2)}%</MetadataListItem>
+          <MetadataListItem label="가운데 값">{sj4(median)}</MetadataListItem>
           <MetadataListItem label="10건 중 8건">
-            {lo.toFixed(2)} ~ {hi.toFixed(2)}%
+            {sj4(lo)} ~ {sj4(hi)}
           </MetadataListItem>
           <MetadataListItem label="최근 10건 평균">
-            {recentAvg.toFixed(2)}% {recentAvg > median ? '— 위로 올라오는 중' : ''}
+            {sj4(recentAvg)} {recentAvg > median ? '— 위로 올라오는 중' : ''}
           </MetadataListItem>
         </MetadataList>
         <ResponsiveContainer width="100%" height={200}>
           <LineChart data={trend} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
             <CartesianGrid vertical={false} stroke={C.grid} />
             <XAxis dataKey="d" tick={tick} axisLine={false} tickLine={false} />
-            <YAxis tick={tick} axisLine={false} tickLine={false} width={60} domain={[99, 101]} unit="%" />
+            <YAxis tick={tick} axisLine={false} tickLine={false} width={60} domain={[-1, 1]} tickFormatter={(t: number) => t.toFixed(1)} />
             <Tooltip />
-            {valid && <ReferenceLine y={x} stroke={C.warn} strokeWidth={1.5} strokeDasharray="4 3" label={{value: '입력한 값', fontSize: 12, fill: C.tick, position: 'insideTopLeft'}} />}
-            <Line isAnimationActive={false} type="monotone" dataKey="s" stroke={C.accent} strokeWidth={2} dot={{r: 2.5, fill: C.accent}} name="예가 사정률(%)" />
+            {valid && <ReferenceLine y={+(x - 100).toFixed(4)} stroke={C.warn} strokeWidth={1.5} strokeDasharray="4 3" label={{value: '입력한 값', fontSize: 12, fill: C.tick, position: 'insideTopLeft'}} />}
+            <Line isAnimationActive={false} type="monotone" dataKey="s" stroke={C.accent} strokeWidth={2} dot={{r: 2.5, fill: C.accent}} name="예가 사정률" />
           </LineChart>
         </ResponsiveContainer>
       </Panel>
@@ -539,7 +551,7 @@ function BriefingTab() {
               <ListItem
                 key={r.corp}
                 label={<Text type="body" weight="medium">{r.corp}</Text>}
-                description={<Text type="supporting" color="secondary" hasTabularNumbers>{`주로 ${r.lo?.toFixed(2)} ~ ${r.hi?.toFixed(2)}%`}</Text>}
+                description={<Text type="supporting" color="secondary" hasTabularNumbers>{`주로 ${sj4(r.lo)} ~ ${sj4(r.hi)}`}</Text>}
                 endContent={<Text type="supporting" hasTabularNumbers>{`참여 ${r.n} · 1순위 ${r.w}`}</Text>}
               />
             ))}
@@ -553,7 +565,7 @@ function BriefingTab() {
               {key: 'corp', header: '업체'},
               {key: 'n', header: '참여', renderCell: r => `${r.n}회`},
               {key: 'w', header: '1순위', renderCell: r => `${r.w}회`},
-              {key: 'lo', header: '주로 쓰는 값(가운데 절반)', renderCell: r => `${r.lo?.toFixed(2)} ~ ${r.hi?.toFixed(2)}%`},
+              {key: 'lo', header: '주로 쓰는 값(가운데 절반)', renderCell: r => `${sj4(r.lo)} ~ ${sj4(r.hi)}`},
             ] as TableColumn<(typeof rivals)[number]>[]
           }
         />
@@ -561,9 +573,30 @@ function BriefingTab() {
         <Text type="supporting" color="secondary">
           지난 공개 개찰 결과 기준이에요. 이번 공고에서 누가 얼마를 쓸지는 알 수 없어요.
         </Text>
+        <Divider />
+        <Text type="body" weight="medium">모든 업체 값이 몰린 곳</Text>
+        <ResponsiveContainer width="100%" height={150}>
+          <BarChart data={dist} margin={{top: 4, right: 12, left: 0, bottom: 4}}>
+            <XAxis dataKey="bin" tick={{fontSize: 12}} axisLine={false} tickLine={false} />
+            <YAxis tick={{fontSize: 12}} axisLine={false} tickLine={false} width={28} allowDecimals={false} />
+            <Tooltip />
+            <Bar isAnimationActive={false} dataKey="n" fill={C.accent} radius={[3, 3, 0, 0]} name="투찰 수" />
+          </BarChart>
+        </ResponsiveContainer>
+        <Text type="supporting" color="secondary" textWrap="pretty">
+          도 단위처럼 30곳 안팎이 들어오는 입찰은 자주 오는 업체 8곳만 표로 보여주고, 나머지는 펼쳐서 봐요. 많이 들어오는 입찰은 가끔 오는 업체가 1순위를 가져가는 경우가 많아서 이 분포 그래프를 같이 봐요.
+        </Text>
+        <HStack gap={2}>
+          <Button label={allRivals ? '접기' : '전체 업체 보기 (예시: 최근 20건 다녀간 업체 124곳)'} variant="secondary" size="sm" onClick={() => setAllRivals(!allRivals)} />
+        </HStack>
+        {allRivals && (
+          <Text type="supporting" color="secondary">
+            전체 업체 목록이 참여 횟수 순으로 펼쳐져요(예시 화면에서는 생략).
+          </Text>
+        )}
       </Panel>
       <Panel title="③ 이 값이었다면">
-        <TextInput label="넣을 값(사정률 %)" value={val} onChange={setVal} inputMode="decimal" width={220} />
+        <TextInput label="넣을 값(사정률, 예: -0.5234)" value={val} onChange={setVal} inputMode="decimal" width={220} />
         {valid && (
           <>
             <Grid columns={{minWidth: 120, max: 3, repeat: 'fit'}} gap={5}>
@@ -590,10 +623,10 @@ function BriefingTab() {
         )}
       </Panel>
       <Panel
-        title="④ 빈 구간 후보 (참고)"
+        title="④ 지난 20건 기준 빈 구간 후보 (예측 아님)"
         desc={`최근 ${past.length}건에 똑같이 넣었다면 1순위가 가장 많았을 값: ${
-          bestVals[0] === bestVals[bestVals.length - 1] ? bestVals[0].toFixed(2) : `${bestVals[0].toFixed(2)} ~ ${bestVals[bestVals.length - 1].toFixed(2)}`
-        }% (${best}번)`}
+          bestVals[0] === bestVals[bestVals.length - 1] ? sj4(bestVals[0]) : `${sj4(bestVals[0])} ~ ${sj4(bestVals[bestVals.length - 1])}`
+        } (${best}번) — 지난 공고를 되돌아본 값이에요. 다음 공고를 맞히는 값이 아니에요.`}
       >
         <Grid columns={{minWidth: 120, max: 3, repeat: 'fit'}} gap={5}>
           <Figure label="대표님 실제" value={BRIEF.score12.actual} unit="번" hint={`최근 12개월 ${BRIEF.score12.n}건`} />
@@ -1004,7 +1037,7 @@ function HistoryPage() {
       </Panel>
       <Panel title="1순위는 이렇게 정해졌어요" desc="○○리 해안 정화 폐기물처리 용역 (11.30)">
         <Stepper activeStep={3} orientation="vertical" label="1순위 결정 과정">
-          <Step step={0} label="예정가격 4,754만 원 (사정률 99.82%)" description="복수예비가격 15개 중 업체들이 가장 많이 뽑은 4개(3·7·9·12번) 평균" status="success" />
+          <Step step={0} label="예정가격 4,754만 원 (사정률 -0.1800)" description="복수예비가격 15개 중 업체들이 가장 많이 뽑은 4개(3·7·9·12번) 평균" status="success" />
           <Step step={1} label="낙찰하한가 4,183만 원" description="예정가격 × 88%" status="success" />
           <Step step={2} label="1순위 A업체 4,183.4만 원" description="하한가 이상 중 가장 낮은 금액. 우리는 4,188.5만 원으로 2위(차이 0.12%)" status="success" />
           <Step step={3} label="근소 미달 1곳 · 단독응찰·유찰 아님" description="하한가 0.1% 이내로 아깝게 떨어진 업체 수" />
@@ -1022,9 +1055,9 @@ function HistoryPage() {
 // ---------------------------------------------------------------------------
 
 function PriceRef({market}: {market: string}) {
-  const [val, setVal] = useState('100.17');
+  const [val, setVal] = useState('0.1700');
   const sc = SCORECARD.find(s => s.market === market) ?? SCORECARD[0];
-  const v = Number(val);
+  const v = 100 + Number(val);
   const sim = Number.isFinite(v) ? {pass: Math.max(0, Math.round(41 - Math.abs(v - 100.05) * 30)), win: Math.max(0, Math.round(9 - Math.abs(v - 100.17) * 40))} : null;
   return (
     <VStack gap={5}>
@@ -1042,13 +1075,13 @@ function PriceRef({market}: {market: string}) {
       <Grid columns={{minWidth: 320, max: 2, repeat: 'fit'}} gap={5}>
         <Panel title="해솔군 예가(사정률) 추이" desc="2달 평균 · 최근 18개월">
           <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={SAJEONG_TREND} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
+            <LineChart data={SAJEONG_TREND.map(t => ({m: t.m, v: +(t.v - 100).toFixed(4)}))} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
               <CartesianGrid vertical={false} stroke={C.grid} />
               <XAxis dataKey="m" tick={tick} axisLine={false} tickLine={false} />
-              <YAxis tick={tick} axisLine={false} tickLine={false} width={60} domain={[99.5, 100.5]} unit="%" />
+              <YAxis tick={tick} axisLine={false} tickLine={false} width={60} domain={[-0.5, 0.5]} tickFormatter={(t: number) => t.toFixed(2)} />
               <Tooltip />
-              <ReferenceLine y={100} stroke={C.tick} strokeDasharray="3 3" />
-              <Line isAnimationActive={false} type="monotone" dataKey="v" stroke={C.accent} strokeWidth={2} dot={{r: 2.5, fill: C.accent}} name="사정률(%)" />
+              <ReferenceLine y={0} stroke={C.tick} strokeDasharray="3 3" />
+              <Line isAnimationActive={false} type="monotone" dataKey="v" stroke={C.accent} strokeWidth={2} dot={{r: 2.5, fill: C.accent}} name="사정률" />
             </LineChart>
           </ResponsiveContainer>
         </Panel>
@@ -1058,7 +1091,7 @@ function PriceRef({market}: {market: string}) {
               <ListItem
                 key={b.name}
                 label={<Text type="body" weight={b.name === '우리 회사' ? 'semibold' : 'normal'}>{b.name}</Text>}
-                description={<Text type="supporting" color="secondary" hasTabularNumbers>{`${b.lo.toFixed(2)} ~ ${b.hi.toFixed(2)}%`}</Text>}
+                description={<Text type="supporting" color="secondary" hasTabularNumbers>{`${sj4(b.lo)} ~ ${sj4(b.hi)}`}</Text>}
                 endContent={<Token label={b.main} color={b.name === '우리 회사' ? 'blue' : 'gray'} />}
               />
             ))}
@@ -1078,7 +1111,7 @@ function PriceRef({market}: {market: string}) {
         </List>
         <Divider />
         <HStack gap={4} vAlign="end" wrap="wrap">
-          <TextInput label="이 값이었다면 (사정률 %)" value={val} onChange={x => setVal(x)} width={200} inputMode="decimal" />
+          <TextInput label="이 값이었다면 (사정률, 예: 0.1700)" value={val} onChange={x => setVal(x)} width={200} inputMode="decimal" />
           {sim && (
             <Text type="body" textWrap="pretty">
               과거 비슷한 공고 41건 기준 → 하한 통과{' '}
@@ -1181,7 +1214,7 @@ function AnalysisPage() {
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={SAJEONG} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
               <CartesianGrid vertical={false} stroke={C.grid} />
-              <XAxis dataKey="bin" tick={tick} axisLine={false} tickLine={false} unit="%" />
+              <XAxis dataKey="bin" tick={tick} axisLine={false} tickLine={false} />
               <YAxis tick={tick} axisLine={false} tickLine={false} width={28} />
               <Tooltip />
               <Bar isAnimationActive={false} dataKey="n" fill={C.accent} radius={[3, 3, 0, 0]} name="건수" />
@@ -1469,10 +1502,10 @@ function CalcRow({op, label, value, isTotal}: {op: string; label: string; value:
 
 function ToolsPage() {
   const [base, setBase] = useState('31900000');
-  const [sj, setSj] = useState('100.000');
+  const [sj, setSj] = useState('0.0000');
   const [lr, setLr] = useState('88');
   const b = Number(base.replace(/,/g, '')) || 0;
-  const plan = (b * (Number(sj) || 0)) / 100;
+  const plan = (b * (100 + (Number(sj) || 0))) / 100;
   const amt = Math.ceil((plan * (Number(lr) || 0)) / 100);
   return (
     <VStack gap={6}>
@@ -1481,13 +1514,13 @@ function ToolsPage() {
         <Panel title="투찰금액 계산기" desc="불러온 공고: ○○항 침적쓰레기 수거 처리 용역">
           <TextInput label="기초금액(원)" value={base} onChange={v => setBase(v)} inputMode="numeric" description={b ? `${fmt.format(b)}원` : undefined} />
           <Grid columns={{minWidth: 140, max: 2, repeat: 'fit'}} gap={4}>
-            <TextInput label="사정률(%) — 직접 입력" value={sj} onChange={v => setSj(v)} inputMode="decimal" />
+            <TextInput label="사정률 — 직접 입력 (예: -0.5234)" value={sj} onChange={v => setSj(v)} inputMode="decimal" />
             <TextInput label="낙찰하한율(%)" value={lr} onChange={v => setLr(v)} inputMode="decimal" />
           </Grid>
           <Divider />
           <VStack gap={3}>
             <CalcRow op="" label="기초금액" value={`${fmt.format(b)}원`} />
-            <CalcRow op="×" label="사정률" value={`${sj}%`} />
+            <CalcRow op="×" label="사정률" value={`${sj} (${(100 + (Number(sj) || 0)).toFixed(4)}%)`} />
             <CalcRow op="=" label="예정가격(가정)" value={`${fmt.format(Math.round(plan))}원`} />
             <CalcRow op="×" label="낙찰하한율" value={`${lr}%`} />
             <Divider variant="strong" />

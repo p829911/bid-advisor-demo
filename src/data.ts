@@ -426,14 +426,14 @@ export const SAJEONG_TREND = [
 ];
 // 업체별 최근 투찰 사정률 구간(주로 쓰는 값)
 export const RIVAL_BANDS = [
-  {name: 'A업체', lo: 99.9, hi: 100.15, main: '100.0~100.1'},
-  {name: 'C업체', lo: 100.2, hi: 100.45, main: '100.3 근처'},
-  {name: 'B업체', lo: 99.6, hi: 99.85, main: '99.7 근처'},
-  {name: '우리 회사', lo: 99.85, hi: 100.3, main: '100.0~100.2'},
+  {name: 'A업체', lo: 99.9, hi: 100.15, main: '0.00~0.10'},
+  {name: 'C업체', lo: 100.2, hi: 100.45, main: '0.30 근처'},
+  {name: 'B업체', lo: 99.6, hi: 99.85, main: '-0.30 근처'},
+  {name: '우리 회사', lo: 99.85, hi: 100.3, main: '0.00~0.20'},
 ];
 export const GAPS = [
-  {range: '100.16 ~ 100.19%', note: 'A업체 위, C업체 아래 — 최근 2년 이 구간 투찰 0건', pick: '100.17%'},
-  {range: '99.86 ~ 99.89%', note: 'B업체 위, A업체 아래 — 최근 2년 1건', pick: '99.87%'},
+  {range: '0.1600 ~ 0.1900', note: 'A업체 위, C업체 아래 — 최근 2년 이 구간 투찰 0건', pick: '0.1700'},
+  {range: '-0.1400 ~ -0.1100', note: 'B업체 위, A업체 아래 — 최근 2년 1건', pick: '-0.1300'},
 ];
 export const SCORECARD = [
   {market: '관내', period: '최근 24개월', n: 52, actual: 17, gap: 13, mean: 9},
@@ -442,12 +442,12 @@ export const SCORECARD = [
 
 // 발주처 사정률 분포(보여주기만 — 추천 아님)
 export const SAJEONG = [
-  {bin: '98.5', n: 2},
-  {bin: '99.0', n: 6},
-  {bin: '99.5', n: 11},
-  {bin: '100.0', n: 13},
-  {bin: '100.5', n: 7},
-  {bin: '101.0', n: 2},
+  {bin: '-1.5', n: 2},
+  {bin: '-1.0', n: 6},
+  {bin: '-0.5', n: 11},
+  {bin: '0.0', n: 13},
+  {bin: '0.5', n: 7},
+  {bin: '1.0', n: 2},
 ];
 
 export const DOCS = [
