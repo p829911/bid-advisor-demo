@@ -1781,7 +1781,7 @@ export default function App() {
         height="auto"
         variant="wash"
         contentPadding={narrow ? 4 : 8}
-        banner={<Banner status="warning" container="section" title="완성 화면 예시(데모)" description="기관·업체 이름과 숫자는 모두 예시예요. PRD v1.3.1 기준." />}
+        banner={<Banner status="warning" container="section" title="완성 화면 예시(데모)" description="기관·업체 이름과 숫자는 모두 예시예요. PRD v1.3.2 기준." />}
         topNav={
           <TopNav
             heading={
