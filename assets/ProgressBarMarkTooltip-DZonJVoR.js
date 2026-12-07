@@ -1,0 +1,1 @@
+import{_ as e}from"./index-_w9_R3c6.js";import{$t as t}from"./scrollView-DsVg3WdD.js";var n=t();function r({content:t,children:r}){return(0,n.jsx)(e,{content:t,placement:`above`,focusTrigger:`always`,children:r})}export{r as default};
