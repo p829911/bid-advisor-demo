@@ -1,4 +1,4 @@
-import {useEffect, useState, type ReactNode} from 'react';
+import {createContext, useContext, useEffect, useState, type ReactNode} from 'react';
 import {AppShell} from '@astryxdesign/core/AppShell';
 import {TopNav} from '@astryxdesign/core/TopNav';
 import {SideNav, SideNavHeading, SideNavItem, SideNavSection} from '@astryxdesign/core/SideNav';
@@ -25,6 +25,8 @@ import {Switch} from '@astryxdesign/core/Switch';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {Token} from '@astryxdesign/core/Token';
+import {Link} from '@astryxdesign/core/Link';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {useToast} from '@astryxdesign/core/Toast';
@@ -47,44 +49,74 @@ import {
   TrophyIcon,
   CalculatorIcon,
   HomeIcon,
+  StarIcon,
 } from '@heroicons/react/24/outline';
+import {StarIcon as StarSolidIcon} from '@heroicons/react/24/solid';
 import {themes, defaultThemeSlug} from './astryx-themes';
 import {
+  ACTIVE,
+  AG,
   AGENCIES,
   ALERTS,
   AWARDS,
   BOARD,
+  BRIEFS,
+  DEFAULT_INTEREST,
   DOCS,
+  DO_SECOND,
+  FAIR_GWAN,
+  LAST30,
   LOWER_RATES,
+  MARKET_AGENCY,
   MONTHLY_TOP,
-  PRESPECS,
-  SAJEONG,
-  SAJEONG_TREND,
-  RIVAL_BANDS,
-  GAPS,
-  SCORECARD,
-  SCHEDULE,
-  SEARCH_ROWS,
   MY_BIDS,
+  MY_STATS,
+  NEW_COUNT,
   NOTICES,
   PER_TON,
+  PRESPECS,
+  RI,
   RIVALS,
+  SCHEDULE,
+  SCORE,
+  SEARCH_ROWS,
+  TODAY,
+  amountLine,
+  avgBidders,
+  countBy,
+  daysLeft,
+  defaultSj,
+  gapCandidates,
+  man1,
+  noticeById,
+  parseSj,
+  perTonFormula,
+  perTonText,
+  rebidText,
+  rivalStats,
+  secondText,
+  simulate,
+  sj4,
+  tsLabel,
+  winRate,
   won,
   type Alert,
   type Award,
+  type Brief,
+  type Judge,
+  type Market,
+  type MyBid,
+  type Notice,
+  type PastAuction,
   type PreSpec,
   type Sched,
   type SearchRow,
-  type MyBid,
-  type Notice,
   type Verdict,
-  type Judge,
-  BRIEF,
-  BRIEF_PAST,
 } from './data';
 
 type Page = 'home' | 'notices' | 'search' | 'detail' | 'schedule' | 'alerts' | 'history' | 'awards' | 'analysis' | 'tools' | 'settings';
 const PAGES: Page[] = ['home', 'notices', 'search', 'detail', 'schedule', 'alerts', 'history', 'awards', 'analysis', 'tools', 'settings'];
+type MainMarket = '관내' | '도 단위';
 
 // 차트 색은 테마 토큰만 쓴다 (다크 모드에서도 보이게)
 const C = {
@@ -100,6 +132,37 @@ const fmt = new Intl.NumberFormat('ko-KR');
 const useNarrow = () => useMediaQuery('(max-width: 700px)', false);
 
 // ---------------------------------------------------------------------------
+// 관심 공고 (공고 카드·상세에서 담기, 일정·기초금액 알림·개찰 알림의 기준)
+// ---------------------------------------------------------------------------
+const INTEREST_KEY = 'bid-demo-interest';
+type InterestApi = {ids: string[]; toggle: (id: string) => void};
+const InterestCtx = createContext<InterestApi>({ids: DEFAULT_INTEREST, toggle: () => {}});
+const useInterest = () => useContext(InterestCtx);
+/** 일정·알림 기준 = 관심 공고 + 참여 공고 */
+const tracked = (ids: string[]) => NOTICES.filter(n => n.joined || ids.includes(n.id)).map(n => n.id);
+
+function InterestButton({n, size = 'sm'}: {n: Notice; size?: 'sm' | 'md'}) {
+  const {ids, toggle} = useInterest();
+  const showToast = useToast();
+  const on = ids.includes(n.id);
+  return (
+    <Button
+      label={on ? '관심 공고에 담김' : '관심 공고에 담기'}
+      variant={on ? 'secondary' : 'ghost'}
+      size={size}
+      icon={<Icon icon={on ? StarSolidIcon : StarIcon} />}
+      onClick={() => {
+        toggle(n.id);
+        showToast({
+          body: on ? '관심 공고에서 뺐어요. 일정·기초금액 알림·개찰 알림도 멈춰요(참여 공고는 계속).' : '관심 공고에 담았어요. 일정·기초금액 알림·개찰 알림을 받아요.',
+          uniqueID: 'interest',
+        });
+      }}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
 // 공용 부품
 // ---------------------------------------------------------------------------
 
@@ -110,15 +173,13 @@ const JUDGE_LABEL: Record<Judge, string> = {
   '참가 불가': '참가 불가',
 };
 
-/** 사정률 표기: 인포21C처럼 (값 − 100)을 소수 넷째 자리로. 99.4766 → -0.5234, 100.1743 → 0.1743 */
-function sj4(v: number): string {
-  const dlt = v - 100;
-  return (Math.abs(dlt) < 0.00005 ? 0 : dlt).toFixed(4);
-}
-
 function verdictBadge(v: Judge) {
   const variant = v === '참가 가능' ? 'green' : v === '공동수급' ? 'blue' : v === '업종 문의' ? 'orange' : 'red';
   return <Badge variant={variant} label={JUDGE_LABEL[v]} />;
+}
+
+function marketBadge(m: Market) {
+  return <Badge variant="neutral" label={m === '다른 시·군 관내' ? '다른 시·군 관내 입찰' : `${m} 입찰`} />;
 }
 
 function judgeTone(v: Judge): 'success' | 'warning' | 'error' {
@@ -131,13 +192,19 @@ function checkBadge(v: Verdict) {
   return <Badge variant="orange" label="확인 필요" />;
 }
 
+/** 단가 높음/보통/낮음(비슷한 공고 대비)은 2차 */
 function levelBadge(l: Notice['perTonLevel']) {
   if (!l) return null;
-  return <Badge variant="neutral" label={`단가 ${l}`} />;
+  return <Badge variant="neutral" label={`단가 ${l} · 2차`} />;
 }
 
 function PhaseBadge() {
   return <Badge variant="neutral" label="2차" />;
+}
+
+function useDemoToast() {
+  const showToast = useToast();
+  return (body: string) => showToast({body: `예시 화면이에요 — ${body}`, uniqueID: 'demo'});
 }
 
 /** 페이지 제목 — 화면마다 h1 하나 */
@@ -202,13 +269,16 @@ function Panel({
 }
 
 /** 장부 칸: 라벨 · 큰 숫자(+단위) · 보조 설명 */
-function Figure({label, value, unit, hint}: {label: string; value: string | number; unit?: string; hint?: string}) {
+function Figure({label, value, unit, hint, tag}: {label: string; value: string | number; unit?: string; hint?: string; tag?: boolean}) {
   const narrow = useNarrow();
   return (
     <VStack gap={1}>
-      <Text type="supporting" color="secondary">
-        {label}
-      </Text>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Text type="supporting" color="secondary">
+          {label}
+        </Text>
+        {tag && <PhaseBadge />}
+      </HStack>
       <HStack gap={1} vAlign="end">
         <Text type={narrow ? 'display-3' : 'display-2'} weight="semibold" hasTabularNumbers>
           {value}
@@ -260,39 +330,64 @@ function TwoCol({main, rail, railWidth = 320}: {main: ReactNode; rail: ReactNode
   );
 }
 
+/** 폰에서 탭이 화면 밖으로 넘칠 때 */
+function TabHint() {
+  const narrow = useNarrow();
+  if (!narrow) return null;
+  return (
+    <Text type="supporting" color="secondary">
+      탭이 더 있어요 — 옆으로 밀어 보세요
+    </Text>
+  );
+}
+
+/** 'MM.DD (요) HH:MM' → 남은 날 수 */
+const ddayOf = (date: string) => daysLeft(`${TODAY.y}.${date.slice(0, 2)}.${date.slice(3, 5)}`);
+
 // ---------------------------------------------------------------------------
 // 홈 (오늘)
 // ---------------------------------------------------------------------------
 
+/** 최근 7일 새 맞춤 공고 (지난 날은 마감된 공고 포함, 최근 사흘은 지금 공고 목록에서 센다) */
+const postedOn = (md: string) => NOTICES.filter(n => n.posted.startsWith(md)).length;
 const WEEK = [
-  {d: '월', n: 5},
-  {d: '화', n: 8},
-  {d: '수', n: 6},
-  {d: '목', n: 9},
-  {d: '금', n: 7},
-  {d: '토', n: 1},
-  {d: '오늘', n: 6},
+  {d: '수', n: 4},
+  {d: '목', n: 5},
+  {d: '금', n: 3},
+  {d: '토', n: postedOn('11.28')},
+  {d: '일', n: postedOn('11.29')},
+  {d: '월', n: postedOn('11.30')},
+  {d: '오늘', n: postedOn('12.01')},
 ];
 
 function HomePage({open, go}: {open: (id: string) => void; go: (p: Page) => void}) {
-  const fresh = NOTICES.filter(n => n.verdict !== '참가 불가').slice(0, 3);
+  const {ids} = useInterest();
+  const fresh = [...ACTIVE].sort((p, q) => p.dday - q.dday).slice(0, 3);
+  const tr = tracked(ids);
+  const sched = SCHEDULE.filter(s => tr.includes(s.noticeId));
+  const firstDeadline = sched.find(s => s.kind !== '개찰' && s.kind !== '현장설명');
   return (
     <VStack gap={6}>
       <VStack gap={2}>
         <Text type="supporting" color="secondary">
-          12월 1일 화요일, 마지막 수집 14:40
+          {TODAY.label}, 마지막 수집 {TODAY.collected}
         </Text>
-        <Heading level={1}>대표님, 오늘 볼 공고는 3건이에요</Heading>
+        <Heading level={1}>{`대표님, 오늘 볼 공고는 ${ACTIVE.length}건이에요`}</Heading>
         <Text type="body" color="secondary" textWrap="pretty">
-          새 공고 2건은 첨부 요약과 자격 확인까지 끝났어요. 내일 참가등록 마감 1건을 먼저 챙기세요.
+          {`새 공고 ${NEW_COUNT}건은 첨부 요약과 자격 확인까지 끝났어요. 내일 참가등록 마감 1건을 먼저 챙기세요.`}
         </Text>
       </VStack>
 
       <Ledger>
-        <Figure label="오늘 새 맞춤 공고" value={6} unit="건" hint="참가 가능 2 · 공동수급 1 · 업종 문의 1 · 제외 2" />
-        <Figure label="자격 충족 · 진행 중" value={3} unit="건" hint="이번 주 마감 3건" />
-        <Figure label="가장 빠른 마감" value="D-1" hint="참가등록 12/02 18:00" />
-        <Figure label="이번 달 1순위" value={2} unit="건" hint="참가 9건 · 관내 2/5" />
+        <Figure
+          label="진행 중 맞춤 공고"
+          value={NOTICES.length}
+          unit="건"
+          hint={`참가 가능 ${countBy('참가 가능')} · 공동수급 ${countBy('공동수급')} · 업종 문의 ${countBy('업종 문의')} · 참가 불가 ${countBy('참가 불가')}`}
+        />
+        <Figure label="관심 · 참여 공고" value={tr.length} unit="건" hint="일정·기초금액 알림·개찰 알림 기준" />
+        <Figure label="가장 빠른 마감" value={firstDeadline ? `D-${ddayOf(firstDeadline.date)}` : '-'} hint={firstDeadline ? `${firstDeadline.kind} ${firstDeadline.date}` : undefined} />
+        <Figure label="최근 30일 낙찰" value={LAST30.wins + LAST30.second} unit="건" hint={`1순위 ${LAST30.wins} · 차순위 낙찰 ${LAST30.second} · 참가 ${LAST30.bids}건`} />
       </Ledger>
 
       <TwoCol
@@ -310,13 +405,13 @@ function HomePage({open, go}: {open: (id: string) => void; go: (p: Page) => void
         }
         rail={
           <>
-            <Panel title="다가오는 일정" action={<Button label="일정 전체" variant="ghost" size="sm" onClick={() => go('schedule')} />}>
+            <Panel title="다가오는 일정" desc="관심 공고 + 참여 공고" action={<Button label="일정 전체" variant="ghost" size="sm" onClick={() => go('schedule')} />}>
               <List density="compact" hasDividers edge="flush">
-                {SCHEDULE.slice(0, 4).map(s => (
+                {sched.slice(0, 4).map(s => (
                   <ListItem
                     key={s.id}
                     align="start"
-                    label={<Text type="body">{s.title}</Text>}
+                    label={<Text type="body">{noticeById(s.noticeId)?.title}</Text>}
                     description={
                       <Text type="supporting" color="secondary" hasTabularNumbers>
                         {s.date}
@@ -327,11 +422,11 @@ function HomePage({open, go}: {open: (id: string) => void; go: (p: Page) => void
                 ))}
               </List>
             </Panel>
-            <Panel title="이번 주 맞춤 공고" action={<Text type="body" weight="semibold">42건</Text>}>
+            <Panel title="최근 7일 새 맞춤 공고" action={<Text type="body" weight="semibold">{`${WEEK.reduce((p, w) => p + w.n, 0)}건`}</Text>}>
               <ResponsiveContainer width="100%" height={140}>
                 <BarChart data={WEEK} margin={{top: 4, right: 4, left: -24, bottom: 0}}>
                   <XAxis dataKey="d" tick={tick} axisLine={false} tickLine={false} />
-                  <YAxis tick={tick} axisLine={false} tickLine={false} />
+                  <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Bar isAnimationActive={false} dataKey="n" radius={[3, 3, 0, 0]} name="공고">
                     {WEEK.map(w => (
                       <Cell key={w.d} fill={w.d === '오늘' ? C.accent : C.quiet} />
@@ -398,7 +493,9 @@ function NoticeCard({n, open}: {n: Notice; open: (id: string) => void}) {
     <VStack gap={3}>
       <HStack gap={2} vAlign="center" wrap="wrap">
         {verdictBadge(n.verdict)}
+        {marketBadge(n.market)}
         {n.isNew && <Badge variant="blue" label="새 공고" />}
+        {n.joined && <Badge variant="neutral" label={n.joined} />}
         {levelBadge(n.perTonLevel)}
         {n.changes.length > 0 && <Badge variant="neutral" label="정정" />}
         {n.deposit && <Badge variant="orange" label="입찰보증금" />}
@@ -417,10 +514,15 @@ function NoticeCard({n, open}: {n: Notice; open: (id: string) => void}) {
       <Divider />
       <MetadataList columns={narrow ? 2 : 4} orientation="horizontal">
         <MetadataListItem label="기초금액">{won(n.base)}</MetadataListItem>
-        <MetadataListItem label="톤당 단가(하한율)">{n.perTon ? `약 ${(n.perTon / 10_000).toFixed(1)}만 원` : '-'}</MetadataListItem>
+        <MetadataListItem label={`톤당 단가(하한율 ${n.lowerRate}%)`}>{perTonText(n)}</MetadataListItem>
         <MetadataListItem label="과업량">{n.qty}</MetadataListItem>
         <MetadataListItem label="투찰 마감">{n.deadline}</MetadataListItem>
       </MetadataList>
+      {n.verdict !== '참가 불가' && (
+        <HStack gap={2}>
+          <InterestButton n={n} />
+        </HStack>
+      )}
     </VStack>
   );
   return (
@@ -440,46 +542,163 @@ function NoticeCard({n, open}: {n: Notice; open: (id: string) => void}) {
   );
 }
 
-function NoticesPage({open}: {open: (id: string) => void}) {
+const EMPTY_TEXT: Record<Judge, string> = {
+  '참가 가능': '지금 참가 가능한 공고가 없어요. 새 공고가 오면 디스코드로 바로 알려드려요.',
+  공동수급: '공동수급으로만 들어갈 수 있는 공고가 없어요.',
+  '업종 문의': '업종을 물어볼 만한 공고가 없어요. 품목은 허가 안인데 업종이 다른 공고가 오면 여기 모아요.',
+  '참가 불가': '참가 불가로 걸러진 공고가 없어요.',
+};
+
+function NoticesPage({open, notFound}: {open: (id: string) => void; notFound?: boolean}) {
   const [filter, setFilter] = useState<'all' | Judge>('all');
   const rows = NOTICES.filter(n => filter === 'all' || n.verdict === filter);
-  const count = (v: Judge) => NOTICES.filter(n => n.verdict === v).length;
   return (
     <VStack gap={6}>
+      {notFound && <Banner status="info" title="찾는 공고가 없어요" description="주소의 공고 번호가 목록에 없어서 맞춤 공고 목록을 보여드려요." />}
       <PageTitle title="맞춤 공고" desc="등록한 조건에 맞는 진행 중 공고예요. 첨부파일 요약과 자격 판정이 끝난 상태로 보여드려요." />
-      <TabList value={filter} onChange={v => setFilter(v as 'all' | Judge)} hasDivider>
-        <Tab value="all" label="전체" endContent={<Badge variant="neutral" label={String(NOTICES.length)} />} />
-        <Tab value="참가 가능" label="참가 가능" endContent={<Badge variant="green" label={String(count('참가 가능'))} />} />
-        <Tab value="공동수급" label="공동수급" endContent={<Badge variant="blue" label={String(count('공동수급'))} />} />
-        <Tab value="업종 문의" label="업종 문의" endContent={<Badge variant="orange" label={String(count('업종 문의'))} />} />
-        <Tab value="참가 불가" label="참가 불가" endContent={<Badge variant="red" label={String(count('참가 불가'))} />} />
-      </TabList>
+      <VStack gap={2}>
+        <TabList value={filter} onChange={v => setFilter(v as 'all' | Judge)} hasDivider>
+          <Tab value="all" label="전체" endContent={<Badge variant="neutral" label={String(NOTICES.length)} />} />
+          <Tab value="참가 가능" label="참가 가능" endContent={<Badge variant="green" label={String(countBy('참가 가능'))} />} />
+          <Tab value="공동수급" label="공동수급" endContent={<Badge variant="blue" label={String(countBy('공동수급'))} />} />
+          <Tab value="업종 문의" label="업종 문의" endContent={<Badge variant="orange" label={String(countBy('업종 문의'))} />} />
+          <Tab value="참가 불가" label="참가 불가" endContent={<Badge variant="red" label={String(countBy('참가 불가'))} />} />
+        </TabList>
+        <TabHint />
+      </VStack>
+      {filter === '참가 불가' && rows.length > 0 && (
+        <Text type="supporting" color="secondary">
+          참가 불가 공고는 디스코드 알림을 보내지 않고 아침 요약과 이 화면에서만 보여드려요.
+        </Text>
+      )}
       <VStack gap={4}>
-        {rows.map(n => (
-          <NoticeCard key={n.id} n={n} open={open} />
-        ))}
+        {rows.length === 0 ? (
+          <Card padding={6}>
+            <EmptyState title="해당하는 공고가 없어요" description={filter === 'all' ? '진행 중인 맞춤 공고가 없어요.' : EMPTY_TEXT[filter]} headingLevel={2} />
+          </Card>
+        ) : (
+          rows.map(n => <NoticeCard key={n.id} n={n} open={open} />)
+        )}
       </VStack>
     </VStack>
   );
 }
 
 // ---------------------------------------------------------------------------
-// 공고 상세
+// 입찰 브리핑 (2차) — 공고의 시장(관내/도 단위)별로 다른 데이터·다른 규칙
 // ---------------------------------------------------------------------------
 
-// ---------- 입찰 브리핑 (2차) ----------
-function briefOutcome(p: (typeof BRIEF_PAST)[number], x: number): number | '미달' {
-  if (x < p.s) return '미달';
-  return 1 + p.bids.filter(b => b.x >= p.s && b.x < x).length;
+/** 예가(사정률) 추이 — x축은 회차, 같은 달 라벨은 한 번만 */
+function STrend({past, x, height = 200}: {past: PastAuction[]; x?: number | null; height?: number}) {
+  const data = past.map((p, i) => ({i, d: p.date, s: +(p.s - 100).toFixed(4)}));
+  const label = (i: number) => {
+    const d = data[i]?.d;
+    if (!d || (i > 0 && data[i - 1].d === d)) return '';
+    return `${Number(d.slice(5))}월`;
+  };
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <LineChart data={data} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
+        <CartesianGrid vertical={false} stroke={C.grid} />
+        <XAxis dataKey="i" tick={tick} axisLine={false} tickLine={false} interval={0} tickFormatter={label} />
+        <YAxis tick={tick} axisLine={false} tickLine={false} width={60} domain={[-1, 1]} tickFormatter={(t: number) => t.toFixed(1)} />
+        <Tooltip labelFormatter={i => `${data[Number(i)]?.d} · ${Number(i) + 1}번째`} formatter={v => [Number(v).toFixed(4), '예가 사정률']} />
+        <ReferenceLine y={0} stroke={C.tick} strokeDasharray="3 3" />
+        {x != null && (
+          <ReferenceLine y={+(x - 100).toFixed(4)} stroke={C.warn} strokeWidth={1.5} strokeDasharray="4 3" label={{value: '입력한 값', fontSize: 12, fill: C.tick, position: 'insideTopLeft'}} />
+        )}
+        <Line isAnimationActive={false} type="monotone" dataKey="s" stroke={C.accent} strokeWidth={2} dot={{r: 2.5, fill: C.accent}} name="예가 사정률" />
+      </LineChart>
+    </ResponsiveContainer>
+  );
 }
 
-function BriefingTab() {
+/** 모든 업체 값 분포 */
+function ValueDist({past}: {past: PastAuction[]}) {
+  const all = past.flatMap(p => p.bids.map(b => b.x - 100));
+  const bins = Array.from({length: 11}, (_, k) => -1 + k * 0.2);
+  const dist = bins.map(b0 => ({bin: b0.toFixed(1), n: all.filter(v => v >= b0 - 0.1 && v < b0 + 0.1).length}));
+  return (
+    <ResponsiveContainer width="100%" height={150}>
+      <BarChart data={dist} margin={{top: 4, right: 12, left: 0, bottom: 4}}>
+        <XAxis dataKey="bin" tick={tick} axisLine={false} tickLine={false} />
+        <YAxis tick={tick} axisLine={false} tickLine={false} width={28} allowDecimals={false} />
+        <Tooltip />
+        <Bar isAnimationActive={false} dataKey="n" fill={C.accent} radius={[3, 3, 0, 0]} name="투찰 수" />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+type RivalRow = ReturnType<typeof rivalStats>[number];
+function RivalTable({rows}: {rows: RivalRow[]}) {
   const narrow = useNarrow();
-  const [val, setVal] = useState('-0.0500');
+  if (narrow)
+    return (
+      <List density="compact" hasDividers edge="flush">
+        {rows.map(r => (
+          <ListItem
+            key={r.corp}
+            label={<Text type="body" weight="medium">{r.corp}</Text>}
+            description={<Text type="supporting" color="secondary" hasTabularNumbers>{`주로 ${sj4(r.lo)} ~ ${sj4(r.hi)}`}</Text>}
+            endContent={<Text type="supporting" hasTabularNumbers>{`참여 ${r.n} · 1순위 ${r.w}`}</Text>}
+          />
+        ))}
+      </List>
+    );
+  return (
+    <Table
+      data={rows}
+      idKey="corp"
+      density="compact"
+      columns={
+        [
+          {key: 'corp', header: '업체'},
+          {key: 'n', header: '참여', renderCell: r => `${r.n}회`},
+          {key: 'w', header: '1순위', renderCell: r => `${r.w}회`},
+          {key: 'lo', header: '주로 쓰는 값(가운데 절반)', renderCell: r => `${sj4(r.lo)} ~ ${sj4(r.hi)}`},
+        ] as TableColumn<RivalRow>[]
+      }
+    />
+  );
+}
+
+/** 지난 20건 빈 구간 후보 2~3개 (값 순서, 우선순위 없음) */
+function GapCandidates({past}: {past: PastAuction[]}) {
+  const cands = gapCandidates(past);
+  return (
+    <List density="compact" hasDividers edge="flush">
+      {cands.map(c => (
+        <ListItem
+          key={c.lo}
+          label={<Text type="body" weight="medium" hasTabularNumbers>{c.lo === c.hi ? sj4(c.lo) : `${sj4(c.lo)} ~ ${sj4(c.hi)}`}</Text>}
+          description={<Text type="supporting" color="secondary">{`지난 ${past.length}건에 이 값을 똑같이 넣었다면 1순위 ${c.n}번`}</Text>}
+          endContent={<Badge variant="neutral" label="후보" />}
+        />
+      ))}
+    </List>
+  );
+}
+
+function BriefingTab({notice}: {notice: Notice}) {
+  const brief: Brief | undefined = BRIEFS[notice.ag];
+  if (!brief)
+    return (
+      <Card padding={6}>
+        <EmptyState title="이 발주처는 과거 자료가 부족해요" description="최근 5년 관련 공고가 적어서 브리핑을 만들지 않았어요." headingLevel={2} />
+      </Card>
+    );
+  return <Briefing brief={brief} key={brief.agency} />;
+}
+
+function Briefing({brief}: {brief: Brief}) {
+  const isDo = brief.market === '도 단위';
+  const ag = AG[brief.agency];
+  const [val, setVal] = useState(() => defaultSj(brief.past));
   const [allRivals, setAllRivals] = useState(false);
-  const x = 100 + parseFloat(val);
-  const valid = !Number.isNaN(x) && Math.abs(x - 100) < 10;
-  const past = BRIEF_PAST;
+  const parsed = parseSj(val);
+  const x = parsed.ok ? parsed.ratio : null;
+  const past = brief.past;
   const sList = past.map(p => p.s);
   const sorted = [...sList].sort((p, q) => p - q);
   const median = sorted[Math.floor(sorted.length / 2)];
@@ -487,38 +706,21 @@ function BriefingTab() {
   const hi = sorted[sorted.length - 3];
   const recent = sList.slice(-10);
   const recentAvg = recent.reduce((p, q) => p + q, 0) / recent.length;
-  const outs = valid ? past.map(p => briefOutcome(p, x)) : [];
-  const wins = outs.filter(o => o === 1).length;
-  const r23 = outs.filter(o => o === 2 || o === 3).length;
-  const miss = outs.filter(o => o === '미달').length;
-  const risk = valid ? Math.round((sList.filter(s => s > x).length / sList.length) * 100) : 0;
+  const sim = x != null ? simulate(past, x) : null;
+  const risk = sim?.risk ?? 0;
   const riskTone: 'success' | 'warning' | 'error' = risk >= 60 ? 'error' : risk >= 40 ? 'warning' : 'success';
-  const rivals = ['A업체', 'B업체', 'C업체', 'D업체'].map(corp => {
-    const xs = past.flatMap(p => p.bids.filter(b => b.corp === corp).map(b => b.x)).sort((p, q) => p - q);
-    const w = past.filter(p => {
-      const ok = p.bids.filter(b => b.x >= p.s).sort((m, n) => m.x - n.x);
-      return ok[0]?.corp === corp;
-    }).length;
-    return {corp, n: xs.length, w, lo: xs[Math.floor(xs.length / 4)], hi: xs[Math.floor((xs.length * 3) / 4)]};
-  });
-  const trend = past.map((p, i) => ({i: i + 1, d: p.date, s: +(p.s - 100).toFixed(4)}));
-  const dist = (() => {
-    const all = past.flatMap(p => p.bids.map(b => b.x - 100));
-    const bins = Array.from({length: 9}, (_, k) => -0.8 + k * 0.2);
-    return bins.map(b0 => ({bin: b0.toFixed(1), n: all.filter(v => v >= b0 - 0.1 && v < b0 + 0.1).length}));
-  })();
-  // 빈 구간: 0.01 간격으로 최근 20건에 똑같이 넣었다면 1순위가 가장 많았던 구간
-  const grid = Array.from({length: 201}, (_, i) => +(99 + i * 0.01).toFixed(2));
-  const sc = grid.map(g => past.filter(p => briefOutcome(p, g) === 1).length);
-  const best = Math.max(...sc);
-  const bestVals = grid.filter((_g, i) => sc[i] === best);
+  const rivals = rivalStats(past);
+  const avg = avgBidders(past);
+  const shown = isDo ? rivals.slice(0, 8) : rivals;
+  const sc = SCORE[brief.market];
+  const topBand = brief.riskTable[brief.riskTable.length - 1];
 
   return (
     <VStack gap={5}>
       <Banner
         status="info"
-        title="입찰 브리핑 — 참고용, 과거엔 이랬어요"
-        description={`${BRIEF.agency} ${BRIEF.region} 관련 공고 최근 ${past.length}건(개찰 전 데이터만). 값은 대표님이 정하고, 여기선 근거와 점검 결과만 보여드려요.`}
+        title={`${brief.market} 입찰 브리핑 — 참고용, 과거엔 이랬어요`}
+        description={`이 공고는 ${brief.market} 입찰이에요. ${brief.agency} ${brief.market} 관련 공고 최근 ${past.length}건(개찰 전 데이터만) 기준이에요. 값은 대표님이 정하고, 여기선 근거와 점검 결과만 보여드려요.`}
       />
       <Panel title="① 이 발주처 예가는 어디서 나왔나">
         <MetadataList columns={3} orientation="horizontal">
@@ -530,108 +732,87 @@ function BriefingTab() {
             {sj4(recentAvg)} {recentAvg > median ? '— 위로 올라오는 중' : ''}
           </MetadataListItem>
         </MetadataList>
-        <ResponsiveContainer width="100%" height={200}>
-          <LineChart data={trend} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
-            <CartesianGrid vertical={false} stroke={C.grid} />
-            <XAxis dataKey="d" tick={tick} axisLine={false} tickLine={false} />
-            <YAxis tick={tick} axisLine={false} tickLine={false} width={60} domain={[-1, 1]} tickFormatter={(t: number) => t.toFixed(1)} />
-            <Tooltip />
-            {valid && <ReferenceLine y={+(x - 100).toFixed(4)} stroke={C.warn} strokeWidth={1.5} strokeDasharray="4 3" label={{value: '입력한 값', fontSize: 12, fill: C.tick, position: 'insideTopLeft'}} />}
-            <Line isAnimationActive={false} type="monotone" dataKey="s" stroke={C.accent} strokeWidth={2} dot={{r: 2.5, fill: C.accent}} name="예가 사정률" />
-          </LineChart>
-        </ResponsiveContainer>
+        <STrend past={past} x={x} />
       </Panel>
       <Panel
-        title="② 누가 들어올 것 같나"
-        desc={`평균 ${BRIEF.avgCnt.toFixed(0)}곳 참여 — 공평하게 나누면 ${BRIEF.avgCnt.toFixed(0)}번에 1번꼴(약 ${Math.round(100 / BRIEF.avgCnt)}%)`}
+        title={isDo ? '② 자주 들어오는 업체 8곳 (예측 아님)' : '② 최근 20건 들어온 업체 (예측 아님)'}
+        desc={`최근 ${past.length}건 평균 ${avg.toFixed(1)}곳 참여(우리 포함) — 공평하게 나누면 ${Math.round(avg)}번에 1번꼴(약 ${Math.round(100 / avg)}%)`}
       >
-        {narrow ? (
-          <List density="compact" hasDividers edge="flush">
-            {rivals.map(r => (
-              <ListItem
-                key={r.corp}
-                label={<Text type="body" weight="medium">{r.corp}</Text>}
-                description={<Text type="supporting" color="secondary" hasTabularNumbers>{`주로 ${sj4(r.lo)} ~ ${sj4(r.hi)}`}</Text>}
-                endContent={<Text type="supporting" hasTabularNumbers>{`참여 ${r.n} · 1순위 ${r.w}`}</Text>}
-              />
-            ))}
-          </List>
-        ) : (
-        <Table
-          data={rivals}
-          density="compact"
-          columns={
-            [
-              {key: 'corp', header: '업체'},
-              {key: 'n', header: '참여', renderCell: r => `${r.n}회`},
-              {key: 'w', header: '1순위', renderCell: r => `${r.w}회`},
-              {key: 'lo', header: '주로 쓰는 값(가운데 절반)', renderCell: r => `${sj4(r.lo)} ~ ${sj4(r.hi)}`},
-            ] as TableColumn<(typeof rivals)[number]>[]
-          }
-        />
-        )}
-        <Text type="supporting" color="secondary">
-          지난 공개 개찰 결과 기준이에요. 이번 공고에서 누가 얼마를 쓸지는 알 수 없어요.
-        </Text>
-        <Divider />
-        <Text type="body" weight="medium">모든 업체 값이 몰린 곳</Text>
-        <ResponsiveContainer width="100%" height={150}>
-          <BarChart data={dist} margin={{top: 4, right: 12, left: 0, bottom: 4}}>
-            <XAxis dataKey="bin" tick={{fontSize: 12}} axisLine={false} tickLine={false} />
-            <YAxis tick={{fontSize: 12}} axisLine={false} tickLine={false} width={28} allowDecimals={false} />
-            <Tooltip />
-            <Bar isAnimationActive={false} dataKey="n" fill={C.accent} radius={[3, 3, 0, 0]} name="투찰 수" />
-          </BarChart>
-        </ResponsiveContainer>
+        <RivalTable rows={shown} />
         <Text type="supporting" color="secondary" textWrap="pretty">
-          도 단위처럼 30곳 안팎이 들어오는 입찰은 자주 오는 업체 8곳만 표로 보여주고, 나머지는 펼쳐서 봐요. 많이 들어오는 입찰은 가끔 오는 업체가 1순위를 가져가는 경우가 많아서 이 분포 그래프를 같이 봐요.
+          {isDo
+            ? `최근 ${past.length}건에 다녀간 업체는 ${rivals.length}곳이에요. 많이 들어오는 입찰은 가끔 오는 업체가 1순위를 가져가는 경우가 많아서(이 8곳의 1순위는 ${past.length}건 중 ${shown.reduce((p, r) => p + r.w, 0)}번) 아래 분포 그래프를 같이 봐요.`
+            : `관내는 다녀간 업체가 ${rivals.length}곳뿐이라 전부 보여드려요. 지난 공개 개찰 결과 기준이고, 이번 공고에 누가 얼마를 쓸지는 알 수 없어요.`}
         </Text>
-        <HStack gap={2}>
-          <Button label={allRivals ? '접기' : '전체 업체 보기 (예시: 최근 20건 다녀간 업체 124곳)'} variant="secondary" size="sm" onClick={() => setAllRivals(!allRivals)} />
-        </HStack>
-        {allRivals && (
-          <Text type="supporting" color="secondary">
-            전체 업체 목록이 참여 횟수 순으로 펼쳐져요(예시 화면에서는 생략).
-          </Text>
+        {isDo && (
+          <>
+            <HStack gap={2}>
+              <Button
+                label={allRivals ? '전체 업체 접기' : `전체 업체 보기 (최근 ${past.length}건 다녀간 ${rivals.length}곳)`}
+                variant="secondary"
+                size="sm"
+                onClick={() => setAllRivals(!allRivals)}
+              />
+            </HStack>
+            {allRivals && <RivalTable rows={rivals} />}
+          </>
         )}
+        <Divider />
+        <Text type="body" weight="medium">
+          모든 업체 값이 몰린 곳
+        </Text>
+        <ValueDist past={past} />
       </Panel>
       <Panel title="③ 이 값이었다면">
-        <TextInput label="넣을 값(사정률, 예: -0.5234)" value={val} onChange={setVal} inputMode="decimal" width={220} />
-        {valid && (
+        <TextInput
+          label="넣을 값(사정률, 예: -0.5234)"
+          value={val}
+          onChange={setVal}
+          inputMode="decimal"
+          width={260}
+          status={parsed.ok ? undefined : {type: 'error', message: parsed.msg}}
+        />
+        {sim && (
           <>
             <Grid columns={{minWidth: 120, max: 3, repeat: 'fit'}} gap={5}>
-              <Figure label="1순위였을 횟수" value={wins} unit="번" hint={`최근 ${past.length}건 중`} />
-              <Figure label="2~3순위" value={r23} unit="번" hint="차순위 낙찰 가능성" />
-              <Figure label="하한 미달" value={miss} unit="번" hint="예가가 더 높게 나옴" />
+              <Figure label="1순위였을 횟수" value={sim.wins} unit="번" hint={`최근 ${past.length}건 중`} />
+              <Figure label="2~3순위" value={sim.r23} unit="번" hint="차순위 낙찰 가능성" />
+              <Figure label="하한 미달" value={sim.miss} unit="번" hint="예가가 더 높게 나옴" />
             </Grid>
             <ProgressBar label={`하한 미달 위험 ${risk}%`} value={risk} max={100} variant={riskTone} />
             {risk >= 60 && (
               <Banner
                 status="warning"
                 title={`하한 미달 위험 ${risk}%`}
-                description="최근 이 발주처 예가가 이 값보다 높게 나온 경우가 많아요. 5년 기록에서 위험 80% 이상인 값은 실제로 10번 중 9번 미달이었어요."
+                description={`최근 이 발주처 예가가 이 값보다 높게 나온 경우가 많아요. ${brief.market} 5년 기록에서 위험 ${topBand.band.split('~')[0]} 이상인 값은 실제로 ${topBand.miss}% 미달이었어요.`}
               />
             )}
             <Text type="supporting" color="secondary" textWrap="pretty">
-              위험 구간별 실제 미달(관내 5년 기록): {BRIEF.riskTable.map(r => `${r.band} → ${r.miss}%`).join(' · ')}
+              위험 구간별 실제 미달({brief.market} 5년 기록): {brief.riskTable.map(r => `${r.band} → ${r.miss}%`).join(' · ')}
             </Text>
-            <Text type="supporting" color="secondary" textWrap="pretty">
-              관내 성적표: 위험이 높을 때 값을 위험 40%까지 높였다면 {BRIEF.warnScore.period} 1순위 {BRIEF.warnScore.actual}→{BRIEF.warnScore.follow}번, 하한 미달 {BRIEF.warnScore.missActual}→
-              {BRIEF.warnScore.missFollow}번. 도 단위 입찰은 값을 올리면 위쪽 경쟁에서 져서 위험 정보만 보여드려요.
-            </Text>
+            {brief.warnScore ? (
+              <Text type="supporting" color="secondary" textWrap="pretty">
+                {`관내 성적표: 위험이 높을 때 값을 위험 40%까지 높였다면 ${brief.warnScore.period} 1순위 ${brief.warnScore.actual}→${brief.warnScore.follow}번, 하한 미달 ${brief.warnScore.missActual}→${brief.warnScore.missFollow}번이었어요.`}
+              </Text>
+            ) : (
+              <Text type="supporting" color="secondary" textWrap="pretty">
+                도 단위 입찰은 위험 정보만 보여드려요. 5년 기록에서 위험이 높을 때 값을 올렸다면 오히려 1순위가 줄었어요 — 위쪽에 다른 업체 값이 몰려 있어서예요.
+              </Text>
+            )}
           </>
         )}
       </Panel>
       <Panel
-        title="④ 지난 20건 기준 빈 구간 후보 (예측 아님)"
-        desc={`최근 ${past.length}건에 똑같이 넣었다면 1순위가 가장 많았을 값: ${
-          bestVals[0] === bestVals[bestVals.length - 1] ? sj4(bestVals[0]) : `${sj4(bestVals[0])} ~ ${sj4(bestVals[bestVals.length - 1])}`
-        } (${best}번) — 지난 공고를 되돌아본 값이에요. 다음 공고를 맞히는 값이 아니에요.`}
+        title={`④ 지난 ${past.length}건 기준 빈 구간 후보 (예측 아님)`}
+        desc={`지난 공고를 되돌아본 값이에요. 다음 공고를 맞히는 값이 아니에요. 후보는 값 순서로 나열했고 우선순위가 없어요.`}
       >
+        <GapCandidates past={past} />
+        <Divider />
+        <Text type="body" weight="medium">{`성적표 — ${brief.market} 전체 ${sc.period} ${sc.n}건`}</Text>
         <Grid columns={{minWidth: 120, max: 3, repeat: 'fit'}} gap={5}>
-          <Figure label="대표님 실제" value={BRIEF.score12.actual} unit="번" hint={`최근 12개월 ${BRIEF.score12.n}건`} />
-          <Figure label="빈 구간 방식" value={BRIEF.score12.gap} unit="번" hint="같은 기간" />
-          <Figure label="평균값 방식" value={BRIEF.score12.mean} unit="번" hint="같은 기간" />
+          <Figure label="대표님 실제" value={sc.actual} unit="번" hint="1순위" />
+          <Figure label="빈 구간 방식이었다면" value={sc.gap} unit="번" hint="같은 기간" />
+          <Figure label="평균값 방식이었다면" value={sc.mean} unit="번" hint="같은 기간" />
         </Grid>
         <Text type="supporting" color="secondary">
           판이 바뀌면 빈 구간은 금방 사라져요. 성적표는 매달 1일 다시 계산해요. 이 값을 쓰라는 뜻이 아니에요.
@@ -639,24 +820,47 @@ function BriefingTab() {
       </Panel>
       <Panel title="⑤ 1순위가 끝이 아닌 곳 · 남는 일인가">
         <MetadataList label={{position: 'start', width: 96}}>
-          <MetadataListItem label="차순위 낙찰">{BRIEF.secondRate} — 거의 1순위 그대로 낙찰</MetadataListItem>
-          <MetadataListItem label="재투찰률">{BRIEF.rebid}</MetadataListItem>
+          <MetadataListItem label="차순위 낙찰">
+            {isDo
+              ? `${secondText(ag)} — 도 단위 전체 ${DO_SECOND}. 2~3순위면 1순위 적격심사 결과를 지켜볼 만해요`
+              : `${secondText(ag)} — 거의 1순위 그대로 낙찰`}
+          </MetadataListItem>
+          <MetadataListItem label="재투찰률">
+            {isDo ? `최종 낙찰 업체가 이 발주처 다음 공고에 다시 들어온 비율 ${rebidText(ag)}` : '관내는 표시 안 함 (단골 업체가 늘 참여해서 구분이 안 돼요)'}
+          </MetadataListItem>
         </MetadataList>
       </Panel>
     </VStack>
   );
 }
 
+// ---------------------------------------------------------------------------
+// 공고 상세
+// ---------------------------------------------------------------------------
+
 function DetailPage({notice, back, tab, setTab}: {notice: Notice; back: () => void; tab: string; setTab: (t: string) => void}) {
   const showToast = useToast();
   const [decision, setDecision] = useState('검토 중');
   const [memo, setMemo] = useState('');
+  const ag = AG[notice.ag];
+  const canBrief = notice.verdict !== '참가 불가';
+  const curTab = canBrief ? tab : 'summary';
 
   const ok = notice.checks.filter(c => c.verdict === '충족').length;
+  const depositBanner = notice.deposit && <Banner status="warning" title="입찰보증금 사전 납부" description={notice.deposit} />;
+  const summaryRows = [
+    {k: '금액', v: amountLine(notice), src: '공고서'},
+    {
+      k: '톤당 단가',
+      v: notice.tons ? `${perTonText(notice)} = ${perTonFormula(notice)}${notice.perTonNote ? ` (${notice.perTonNote})` : ''}` : '톤 단위가 아니라 계산하지 않았어요 — 전화로 물량 확인',
+      src: '공고서·과업지시서',
+    },
+    ...notice.summary,
+  ];
 
   const main = (
     <VStack gap={5}>
-      {notice.deposit && <Banner status="warning" title="입찰보증금 사전 납부" description={notice.deposit} />}
+      {notice.market === '도 단위' && depositBanner}
       {notice.joint && <Banner status="info" title="공동수급으로만 참여 가능" description={notice.joint} />}
       {notice.changes.length > 0 && (
         <Banner status="info" title="정정 공고가 있어요" description={notice.changes.map(c => `${c.at} ${c.item}: ${c.before} → ${c.after}`).join(' / ')} />
@@ -686,15 +890,16 @@ function DetailPage({notice, back, tab, setTab}: {notice: Notice; back: () => vo
             />
           ))}
         </List>
+        {notice.verdict === '업종 문의' && (
+          <Text type="supporting" color="secondary" textWrap="pretty">
+            재공고로 참가자격에 재활용업이 추가되면 ‘참가 가능’으로 바뀌었다고 디스코드로 다시 알려드려요.
+          </Text>
+        )}
       </Panel>
 
-      <Panel
-        title="첨부파일 AI 요약"
-        action={<Badge variant="neutral" label="Claude Sonnet" />}
-        desc="공고서·과업지시서·설계서에서 뽑았어요. 문서에 없는 건 “문서에 없음”으로 표시해요."
-      >
+      <Panel title="첨부파일 AI 요약" action={<Badge variant="neutral" label="AI" />} desc="공고서·과업지시서·설계서에서 뽑았어요. 문서에 없는 건 “문서에 없음”으로 표시해요.">
         <MetadataList label={{position: 'start', width: 104}}>
-          {notice.summary.map(r => (
+          {summaryRows.map(r => (
             <MetadataListItem key={r.k} label={r.k}>
               <VStack gap={1}>
                 <Text type="body" textWrap="pretty">
@@ -769,6 +974,7 @@ function DetailPage({notice, back, tab, setTab}: {notice: Notice; back: () => vo
           </Text>
         </Panel>
       )}
+      {notice.market !== '도 단위' && depositBanner}
     </VStack>
   );
 
@@ -781,7 +987,20 @@ function DetailPage({notice, back, tab, setTab}: {notice: Notice; back: () => vo
               {won(notice.base)}
             </Text>
           </MetadataListItem>
-          <MetadataListItem label="톤당 단가">{notice.perTon ? `약 ${(notice.perTon / 10_000).toFixed(1)}만 원 (기초금액×하한율÷물량)` : '-'}</MetadataListItem>
+          <MetadataListItem label="낙찰하한율">{`${notice.lowerRate}%`}</MetadataListItem>
+          <MetadataListItem label="톤당 단가">
+            <VStack gap={1}>
+              <Text type="body">{notice.tons ? `${perTonText(notice)} (${perTonFormula(notice)})` : perTonText(notice)}</Text>
+              {notice.perTonLevel && (
+                <HStack gap={2} vAlign="center" wrap="wrap">
+                  <Text type="supporting" color="secondary">
+                    {notice.perTonLevel === '높음' ? '비슷한 공고보다 높은 편' : notice.perTonLevel === '낮음' ? '비슷한 공고보다 낮은 편' : '비슷한 공고와 비슷한 편'}
+                  </Text>
+                  <PhaseBadge />
+                </HStack>
+              )}
+            </VStack>
+          </MetadataListItem>
           <MetadataListItem label="과업량">{notice.qty}</MetadataListItem>
           <MetadataListItem label="투찰 마감">
             <HStack gap={2} vAlign="center" wrap="wrap">
@@ -790,9 +1009,9 @@ function DetailPage({notice, back, tab, setTab}: {notice: Notice; back: () => vo
             </HStack>
           </MetadataListItem>
           <MetadataListItem label="개찰">{notice.opening}</MetadataListItem>
-          <MetadataListItem label="적격심사">{notice.screening ?? '공고문에 없음'}</MetadataListItem>
+          <MetadataListItem label="적격심사">{notice.screening}</MetadataListItem>
         </MetadataList>
-        <Button label="나라장터 원문 열기" variant="primary" onClick={() => showToast({body: '데모: 나라장터 공고 페이지로 이동해요', uniqueID: 'g2b'})} />
+        <Button label="나라장터 원문 열기" variant="primary" onClick={() => showToast({body: '예시 화면이에요 — 실제로는 나라장터 공고 페이지로 이동해요', uniqueID: 'g2b'})} />
       </Panel>
       {notice.preDeadlines && (
         <Panel title="투찰보다 먼저인 마감" level={3}>
@@ -820,17 +1039,20 @@ function DetailPage({notice, back, tab, setTab}: {notice: Notice; back: () => vo
               label={a.kind}
               description={a.name}
               startContent={<Icon icon={PaperClipIcon} size="sm" color="secondary" />}
-              onClick={() => showToast({body: '데모: 원문 파일을 열어요', uniqueID: 'attach'})}
+              onClick={() => showToast({body: '예시 화면이에요 — 실제로는 원문 파일을 열어요', uniqueID: 'attach'})}
             />
           ))}
         </List>
       </Panel>
-      <Panel title="이 발주처" level={3} tag>
+      <Panel title="이 발주처" level={3} tag desc={`최근 5년 · ${ag.market} 입찰`}>
         <MetadataList label={{position: 'start', width: 84}}>
-          <MetadataListItem label="최근 3년">{`공고 ${notice.agencyNote.past}건`}</MetadataListItem>
-          <MetadataListItem label="평균 참여">{notice.agencyNote.avgBidders}</MetadataListItem>
-          <MetadataListItem label="1순위 최다">{notice.agencyNote.topWinner}</MetadataListItem>
-          <MetadataListItem label="재참여">{notice.agencyNote.rebid}</MetadataListItem>
+          <MetadataListItem label="공고">{`${ag.notices5y}건`}</MetadataListItem>
+          <MetadataListItem label="평균 참여">{`${ag.avg5y.toFixed(1)}곳`}</MetadataListItem>
+          <MetadataListItem label="최종 낙찰 최다">{ag.topWinner}</MetadataListItem>
+          <MetadataListItem label="차순위 낙찰">{secondText(ag)}</MetadataListItem>
+          <MetadataListItem label="재투찰률">
+            {ag.market === '도 단위' ? `최종 낙찰 업체 다음 공고 재참여 ${rebidText(ag)}` : '재투찰률은 도 단위 입찰에서만 봐요'}
+          </MetadataListItem>
         </MetadataList>
       </Panel>
       <Panel title="내 메모" level={3}>
@@ -853,7 +1075,9 @@ function DetailPage({notice, back, tab, setTab}: {notice: Notice; back: () => vo
       <VStack gap={3}>
         <HStack gap={2} vAlign="center" wrap="wrap">
           {verdictBadge(notice.verdict)}
+          {marketBadge(notice.market)}
           {ddayBadge(notice.dday)}
+          {notice.joined && <Badge variant="neutral" label={notice.joined} />}
           {levelBadge(notice.perTonLevel)}
         </HStack>
         <Heading level={1} textWrap="balance">
@@ -865,12 +1089,26 @@ function DetailPage({notice, back, tab, setTab}: {notice: Notice; back: () => vo
         <Text type="body" color="secondary" textWrap="pretty">
           {notice.oneLine}
         </Text>
+        {canBrief && (
+          <HStack gap={3} vAlign="center" wrap="wrap">
+            <InterestButton n={notice} />
+            <Text type="supporting" color="secondary">
+              일정·기초금액 알림·개찰 알림은 관심 공고 + 참여 공고 기준이에요.
+            </Text>
+          </HStack>
+        )}
       </VStack>
-      <TabList value={tab} onChange={v => setTab(v)} hasDivider>
-        <Tab value="summary" label="공고 요약" />
-        <Tab value="brief" label="입찰 브리핑" endContent={<PhaseBadge />} />
-      </TabList>
-      {tab === 'brief' ? <BriefingTab /> : <TwoCol main={main} rail={rail} />}
+      {canBrief ? (
+        <TabList value={curTab} onChange={v => setTab(v)} hasDivider>
+          <Tab value="summary" label="공고 요약" />
+          <Tab value="brief" label={`입찰 브리핑 · ${notice.market}`} endContent={<PhaseBadge />} />
+        </TabList>
+      ) : (
+        <Text type="supporting" color="secondary">
+          참가 불가 공고라 입찰 브리핑은 만들지 않아요.
+        </Text>
+      )}
+      {curTab === 'brief' ? <BriefingTab notice={notice} /> : <TwoCol main={main} rail={rail} />}
       <Text type="supporting" color="secondary">
         가격(사정률)은 추천하지 않아요. 투찰은 나라장터에서 직접 해주세요.
       </Text>
@@ -890,20 +1128,22 @@ function kindBadge(k: Alert['kind']) {
     '기초금액 발표': 'neutral',
     '아침 요약': 'neutral',
     '마감 겹침': 'orange',
+    '마감 임박': 'orange',
     '경쟁 업체 낙찰': 'neutral',
     '최종 낙찰': 'green',
     '개찰 결과': 'green',
-  } as Record<Alert['kind'], 'neutral' | 'blue' | 'orange' | 'red' | 'green'>;
+  };
   return <Badge variant={variant[k] ?? 'neutral'} label={k} />;
 }
 
 const CHANNELS = [
-  {name: '#새공고', desc: '새 공고·정정·취소'},
-  {name: '#개찰결과', desc: '내 순위·1순위와 차이'},
+  {name: '#새공고', desc: '새 공고·정정·취소·기초금액·아침 요약'},
+  {name: '#마감임박', desc: '마감 전날 알림 (2차)'},
+  {name: '#개찰결과', desc: '내 순위·1순위와 차이·최종 낙찰'},
   {name: '#리포트', desc: '월간 리포트'},
 ];
 
-function AlertsPage({open}: {open: (id: string) => void}) {
+function AlertsPage({open, nav}: {open: (id: string) => void; nav: (h: string) => void}) {
   const feed = (
     <Card padding={0}>
       <VStack gap={0}>
@@ -920,7 +1160,7 @@ function AlertsPage({open}: {open: (id: string) => void}) {
                     </Text>
                     <Badge variant="neutral" label="앱" />
                     <Text type="supporting" color="secondary" hasTabularNumbers>
-                      {a.channel} · {a.at}
+                      {a.channel} · {tsLabel(a.ts)}
                     </Text>
                   </HStack>
                   <HStack gap={2} vAlign="center" wrap="wrap">
@@ -937,9 +1177,10 @@ function AlertsPage({open}: {open: (id: string) => void}) {
                       </Text>
                     ))}
                   </VStack>
-                  {a.noticeId && (
-                    <HStack gap={2}>
-                      <Button label="요약 전체 보기" size="sm" variant="secondary" onClick={() => open(a.noticeId!)} />
+                  {(a.noticeId || a.action) && (
+                    <HStack gap={2} wrap="wrap">
+                      {a.action && <Button label={a.action.label} size="sm" variant="primary" icon={<Icon icon={CalculatorIcon} />} onClick={() => nav(a.action!.to)} />}
+                      {a.noticeId && <Button label="요약 전체 보기" size="sm" variant="secondary" onClick={() => open(a.noticeId!)} />}
                     </HStack>
                   )}
                 </VStack>
@@ -952,7 +1193,10 @@ function AlertsPage({open}: {open: (id: string) => void}) {
   );
   return (
     <VStack gap={6} maxWidth={820}>
-      <PageTitle title="디스코드 알림" desc="전용 디스코드 서버로 바로 와요. 대표님·직원이 같이 받고, 채널별로 나눠져요. 아래는 실제로 오는 모양이에요." />
+      <PageTitle
+        title="디스코드 알림"
+        desc="전용 디스코드 서버로 바로 와요. 대표님·직원이 같이 받고, 채널별로 나눠져요. 아래는 실제로 오는 모양이에요(최신이 위). 기초금액 발표·개찰 결과는 관심 공고 + 참여 공고 기준이에요."
+      />
       <HStack gap={6} wrap="wrap" vAlign="start">
         {CHANNELS.map(c => (
           <VStack key={c.name} gap={0.5}>
@@ -976,6 +1220,7 @@ function AlertsPage({open}: {open: (id: string) => void}) {
 
 function resultBadge(r: MyBid['result']) {
   if (r === '1순위') return <Badge variant="green" label="1순위" />;
+  if (r === '차순위 낙찰') return <Badge variant="green" label="차순위 낙찰" />;
   if (r === '하한 미달') return <Badge variant="orange" label="하한 미달" />;
   return <Badge variant="neutral" label="탈락" />;
 }
@@ -983,6 +1228,7 @@ function resultBadge(r: MyBid['result']) {
 function HistoryPage() {
   const showToast = useToast();
   const narrow = useNarrow();
+  const g = SCORE['관내'];
   const cols: TableColumn<MyBid>[] = [
     {key: 'date', header: '개찰'},
     {
@@ -1006,14 +1252,14 @@ function HistoryPage() {
     <VStack gap={6}>
       <PageTitle title="나의 투찰 기록" desc="사업자번호로 나라장터 개찰 결과를 자동으로 모아요. 10년 치 과거 기록도 처음에 한 번 채워 넣어요." />
       <Ledger>
-        <Figure label="올해 투찰" value={112} unit="건" hint="작년 96건" />
-        <Figure label="1순위" value={28} unit="건" hint="25.0%" />
-        <Figure label="하한 미달" value={31} unit="건" hint="예정가격이 높게 나온 경우" />
-        <Figure label="관내 1순위 비율" value="32.6" unit="%" hint="참가 업체끼리 똑같이 나눌 때 24.5%" />
+        <Figure label={`${MY_STATS.period} 투찰`} value={MY_STATS.bids} unit="건" hint={`그 전 12개월 ${MY_STATS.prevYearBids}건`} />
+        <Figure label={`${MY_STATS.period} 1순위`} value={MY_STATS.wins} unit="건" hint={`${winRate(MY_STATS.wins, MY_STATS.bids)}%`} />
+        <Figure label={`${MY_STATS.period} 하한 미달`} value={MY_STATS.miss['관내'] + MY_STATS.miss['도 단위']} unit="건" hint="예정가격이 높게 나온 경우" />
+        <Figure label={`관내 1순위 비율 (${g.period})`} value={winRate(g.actual, g.n)} unit="%" hint={`${g.n}건 중 ${g.actual}건 · 똑같이 나눌 때 ${FAIR_GWAN}%`} tag />
       </Ledger>
       <Panel
         title="개찰 결과"
-        action={<Button label="엑셀로 내보내기" variant="secondary" size="sm" onClick={() => showToast({body: '데모: 엑셀 파일을 내려받아요', uniqueID: 'xls'})} />}
+        action={<Button label="엑셀로 내보내기" variant="secondary" size="sm" onClick={() => showToast({body: '예시 화면이에요 — 실제로는 엑셀 파일을 내려받아요', uniqueID: 'xls'})} />}
       >
         {narrow ? (
           <List hasDividers edge="flush">
@@ -1035,12 +1281,28 @@ function HistoryPage() {
           <Table<MyBid> data={MY_BIDS} columns={cols} idKey="id" density="balanced" hasHover verticalAlign="middle" />
         )}
       </Panel>
-      <Panel title="1순위는 이렇게 정해졌어요" desc="○○리 해안 정화 폐기물처리 용역 (11.30)">
-        <Stepper activeStep={3} orientation="vertical" label="1순위 결정 과정">
-          <Step step={0} label="예정가격 4,754만 원 (사정률 -0.1800)" description="복수예비가격 15개 중 업체들이 가장 많이 뽑은 4개(3·7·9·12번) 평균" status="success" />
-          <Step step={1} label="낙찰하한가 4,183만 원" description="예정가격 × 88%" status="success" />
-          <Step step={2} label="1순위 A업체 4,183.4만 원" description="하한가 이상 중 가장 낮은 금액. 우리는 4,188.5만 원으로 2위(차이 0.12%)" status="success" />
-          <Step step={3} label="근소 미달 1곳 · 단독응찰·유찰 아님" description="하한가 0.1% 이내로 아깝게 떨어진 업체 수" />
+      <Panel title="1순위는 이렇게 정해졌어요" tag desc={`${RI.title} (${RI.opening} 개찰)`}>
+        <Stepper activeStep={4} orientation="vertical" label="1순위 결정 과정">
+          <Step
+            step={0}
+            label={`예정가격 ${man1(RI.plan)} (사정률 ${sj4(RI.s)})`}
+            description={`기초금액 ${man1(RI.base)} × ${RI.s}% — 복수예비가격 15개 중 업체들이 가장 많이 뽑은 4개의 평균`}
+            status="success"
+          />
+          <Step step={1} label={`낙찰하한가 ${man1(RI.lower)}`} description={`예정가격 × ${RI.rate}%`} status="success" />
+          <Step
+            step={2}
+            label={`1순위 ${RI.first.corp} ${man1(RI.first.amt)} (투찰률 ${RI.firstRate.toFixed(3)}%)`}
+            description={`하한가 이상 중 가장 낮은 금액. 우리는 ${man1(RI.ours.amt)}(투찰률 ${RI.ours.bidRate.toFixed(3)}%)로 ${RI.ours.rank}위, 차이 ${RI.gapPct}%. 투찰률 = 투찰금액 ÷ 예정가격`}
+            status="success"
+          />
+          <Step
+            step={3}
+            label={`근소 미달 ${RI.nearMiss.length}곳 · 단독응찰·유찰 아님`}
+            description={RI.nearMiss.map(b => `${b.corp} ${man1(b.amt)} — 하한가보다 ${(((RI.lower - b.amt) / RI.lower) * 100).toFixed(2)}% 낮음`).join(' · ')}
+            status="success"
+          />
+          <Step step={4} label={`최종 낙찰: ${RI.finalWinner}`} description={`${RI.finalAt} · ${RI.finalReason} → 차순위 낙찰`} status="success" />
         </Stepper>
         <Text type="supporting" color="secondary">
           결과를 설명할 뿐 다음 가격을 추천하지는 않아요.
@@ -1051,78 +1313,68 @@ function HistoryPage() {
 }
 
 // ---------------------------------------------------------------------------
-// 분석 (2차)
+// 분석 (2차) — 관내/도 단위 전환 시 모든 탭이 그 시장 데이터로 바뀐다
 // ---------------------------------------------------------------------------
 
-function PriceRef({market}: {market: string}) {
-  const [val, setVal] = useState('0.1700');
-  const sc = SCORECARD.find(s => s.market === market) ?? SCORECARD[0];
-  const v = 100 + Number(val);
-  const sim = Number.isFinite(v) ? {pass: Math.max(0, Math.round(41 - Math.abs(v - 100.05) * 30)), win: Math.max(0, Math.round(9 - Math.abs(v - 100.17) * 40))} : null;
+function PriceRef({market}: {market: MainMarket}) {
+  const agency = MARKET_AGENCY[market];
+  const brief = BRIEFS[agency];
+  const past = brief.past;
+  const [val, setVal] = useState(() => defaultSj(past));
+  const parsed = parseSj(val);
+  const sim = parsed.ok ? simulate(past, parsed.ratio) : null;
+  const sc = SCORE[market];
+  const bands = rivalStats(past).slice(0, market === '관내' ? 8 : 6);
   return (
     <VStack gap={5}>
       <Banner status="info" title="참고용 — 과거엔 이랬다" description="빈 구간·후보 값은 과거 데이터일 뿐이에요. 아래 성적표로 이 방법이 요즘 잘 맞는지 같이 보고, 최종 값은 대표님이 정해요." />
       <Card padding={5}>
         <VStack gap={4}>
-          <Heading level={2}>성적표</Heading>
+          <Heading level={2}>{`성적표 — ${market} 전체 ${sc.period} ${sc.n}건`}</Heading>
           <Grid columns={{minWidth: 120, max: 3, repeat: 'fit'}} gap={5}>
-            <Figure label={`대표님 실제 (${sc.period})`} value={sc.actual} unit="건" hint={`${sc.n}건 중 1순위(차순위 낙찰 포함)`} />
+            <Figure label="대표님 실제" value={sc.actual} unit="건" hint="1순위" />
             <Figure label="빈 구간 방식이었다면" value={sc.gap} unit="건" hint={`대표님보다 ${sc.actual - sc.gap}건 적음`} />
             <Figure label="평균값 방식이었다면" value={sc.mean} unit="건" hint="매달 1일 다시 계산" />
           </Grid>
         </VStack>
       </Card>
       <Grid columns={{minWidth: 320, max: 2, repeat: 'fit'}} gap={5}>
-        <Panel title="해솔군 예가(사정률) 추이" desc="2달 평균 · 최근 18개월">
-          <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={SAJEONG_TREND.map(t => ({m: t.m, v: +(t.v - 100).toFixed(4)}))} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
-              <CartesianGrid vertical={false} stroke={C.grid} />
-              <XAxis dataKey="m" tick={tick} axisLine={false} tickLine={false} />
-              <YAxis tick={tick} axisLine={false} tickLine={false} width={60} domain={[-0.5, 0.5]} tickFormatter={(t: number) => t.toFixed(2)} />
-              <Tooltip />
-              <ReferenceLine y={0} stroke={C.tick} strokeDasharray="3 3" />
-              <Line isAnimationActive={false} type="monotone" dataKey="v" stroke={C.accent} strokeWidth={2} dot={{r: 2.5, fill: C.accent}} name="사정률" />
-            </LineChart>
-          </ResponsiveContainer>
+        <Panel title={`${agency} 예가(사정률) 추이`} desc={`${market} 관련 공고 최근 ${past.length}건`}>
+          <STrend past={past} />
         </Panel>
-        <Panel title="같이 들어올 업체가 주로 쓰는 값" desc="최근 2년 이 발주처 투찰 사정률 (가운데 70%)">
+        <Panel title="같이 들어오는 업체가 주로 쓰는 값" desc={`${agency} 최근 ${past.length}건 · 가운데 절반 · 입찰 브리핑과 같은 계산${market === '도 단위' ? ' · 자주 오는 순 6곳' : ''}`}>
           <List density="compact" hasDividers edge="flush">
-            {RIVAL_BANDS.map(b => (
+            {bands.map(b => (
               <ListItem
-                key={b.name}
-                label={<Text type="body" weight={b.name === '우리 회사' ? 'semibold' : 'normal'}>{b.name}</Text>}
+                key={b.corp}
+                label={<Text type="body">{b.corp}</Text>}
                 description={<Text type="supporting" color="secondary" hasTabularNumbers>{`${sj4(b.lo)} ~ ${sj4(b.hi)}`}</Text>}
-                endContent={<Token label={b.main} color={b.name === '우리 회사' ? 'blue' : 'gray'} />}
+                endContent={<Text type="supporting" hasTabularNumbers>{`참여 ${b.n} · 1순위 ${b.w}`}</Text>}
               />
             ))}
           </List>
         </Panel>
       </Grid>
-      <Panel title="빈 구간 · 후보 값">
-        <List density="compact" hasDividers edge="flush">
-          {GAPS.map(g => (
-            <ListItem
-              key={g.range}
-              label={<Text type="body" weight="medium" hasTabularNumbers>{g.range}</Text>}
-              description={<Text type="supporting" color="secondary" textWrap="pretty">{g.note}</Text>}
-              endContent={<Badge variant="neutral" label={`후보 ${g.pick}`} />}
-            />
-          ))}
-        </List>
+      <Panel title={`빈 구간 후보 (지난 ${past.length}건 기준, 예측 아님)`} desc="값 순서로 나열했고 우선순위가 없어요. 지난 공고를 되돌아본 값이라 다음 공고를 맞히는 값이 아니에요.">
+        <GapCandidates past={past} />
         <Divider />
         <HStack gap={4} vAlign="end" wrap="wrap">
-          <TextInput label="이 값이었다면 (사정률, 예: 0.1700)" value={val} onChange={x => setVal(x)} width={200} inputMode="decimal" />
+          <TextInput
+            label="이 값이었다면 (사정률, 예: -0.5234)"
+            value={val}
+            onChange={x => setVal(x)}
+            width={260}
+            inputMode="decimal"
+            status={parsed.ok ? undefined : {type: 'error', message: parsed.msg}}
+          />
           {sim && (
             <Text type="body" textWrap="pretty">
-              과거 비슷한 공고 41건 기준 → 하한 통과{' '}
-              <Text type="inherit" weight="semibold">
-                {sim.pass}건
-              </Text>{' '}
-              · 1순위{' '}
-              <Text type="inherit" weight="semibold">
-                {sim.win}건
-              </Text>{' '}
-              (대표님 실제 11건)
+              {`${agency} 최근 ${past.length}건 기준 → 1순위 `}
+              <Text type="inherit" weight="semibold">{`${sim.wins}번`}</Text>
+              {' · 2~3순위 '}
+              <Text type="inherit" weight="semibold">{`${sim.r23}번`}</Text>
+              {' · 하한 미달 '}
+              <Text type="inherit" weight="semibold">{`${sim.miss}번`}</Text>
             </Text>
           )}
         </HStack>
@@ -1136,32 +1388,49 @@ function PriceRef({market}: {market: string}) {
 
 function AnalysisPage() {
   const [tab, setTab] = useState('price-ref');
-  const [market, setMarket] = useState('관내');
+  const [market, setMarket] = useState<MainMarket>('관내');
+  const agency = MARKET_AGENCY[market];
+  const past = BRIEFS[agency].past;
+  const ton = PER_TON.filter(p => p.market === market);
+  const tonAvg = ton.reduce((p, t) => p + t.v, 0) / ton.length;
+  const sDist = (() => {
+    const xs = past.map(p => p.s - 100);
+    const bins = Array.from({length: 9}, (_, k) => -0.8 + k * 0.2);
+    return bins.map(b0 => ({bin: b0.toFixed(1), n: xs.filter(v => v >= b0 - 0.1 && v < b0 + 0.1).length}));
+  })();
+  const sc = SCORE[market];
   return (
     <VStack gap={6}>
       <PageTitle title="분석" tag desc="최근 5년 공개 데이터로 발주처·경쟁 업체·가격 흐름을 봐요. 관내 입찰과 도 단위 입찰은 판이 달라서 항상 따로 봐요." />
       <HStack gap={3} vAlign="center" wrap="wrap">
-        <SegmentedControl label="시장" value={market} onChange={v => setMarket(String(v))}>
+        <SegmentedControl label="시장" value={market} onChange={v => setMarket(v as MainMarket)}>
           <SegmentedControlItem value="관내" label="관내 입찰 (해솔군)" />
-          <SegmentedControlItem value="도 단위" label="도 단위 입찰" />
+          <SegmentedControlItem value="도 단위" label="도 단위 입찰 (바람시 등)" />
         </SegmentedControl>
         <Text type="supporting" color="secondary">
-          기준: 최근 5년 (2021.11~) · 개찰 결과 + 최종 낙찰자
+          기준: 최근 5년 (2021.12~) · 개찰 결과 + 최종 낙찰자
         </Text>
       </HStack>
-      <TabList value={tab} onChange={v => setTab(v)} hasDivider>
-        <Tab value="price-ref" label="가격 참고 지표" />
-        <Tab value="agency" label="발주처" />
-        <Tab value="rival" label="경쟁 업체" />
-        <Tab value="price" label="톤당 단가" />
-        <Tab value="sajeong" label="사정률 분포" />
-        <Tab value="me" label="우리 회사 진단" />
-      </TabList>
-      {tab === 'price-ref' && <PriceRef market={market} />}
+      <VStack gap={2}>
+        <TabList value={tab} onChange={v => setTab(v)} hasDivider>
+          <Tab value="price-ref" label="가격 참고 지표" />
+          <Tab value="agency" label="발주처" />
+          <Tab value="rival" label="경쟁 업체" />
+          <Tab value="price" label="톤당 단가" />
+          <Tab value="sajeong" label="사정률 분포" />
+          <Tab value="me" label="우리 회사 진단" />
+        </TabList>
+        <TabHint />
+      </VStack>
+      {tab === 'price-ref' && <PriceRef market={market} key={market} />}
       {tab === 'agency' && (
         <Panel
-          title="발주처별"
-          desc="재투찰률(도 단위만) = 최종 낙찰 업체가 같은 발주처의 다음 비슷한 용역에 다시 들어온 비율. 낮으면(⚠️) 손해였거나 까다로운 일이었다는 신호. 차순위 낙찰 = 1순위가 아닌 업체가 최종 낙찰된 건수."
+          title={`발주처별 — ${market} 입찰`}
+          desc={
+            market === '도 단위'
+              ? `재투찰률 = 최종 낙찰 업체가 같은 발주처의 다음 비슷한 용역에 다시 들어온 비율. 낮으면 손해였거나 까다로운 일이었다는 신호. 차순위 낙찰 = 1순위가 아닌 업체가 최종 낙찰된 건수(도 단위 전체 ${DO_SECOND}).`
+              : '관내는 단골 업체가 늘 들어와서 재투찰률을 보지 않아요. 차순위 낙찰 = 1순위가 아닌 업체가 최종 낙찰된 건수.'
+          }
         >
           <Table
             data={AGENCIES.filter(g => g.market === market)}
@@ -1169,20 +1438,20 @@ function AnalysisPage() {
             density="balanced"
             columns={[
               {key: 'name', header: '발주처'},
-              {key: 'notices', header: '공고'},
+              {key: 'notices', header: '공고(5년)'},
               {key: 'bidders', header: '평균 참여'},
               {key: 'top', header: '최종 낙찰 많은 업체'},
               {key: 'second', header: '차순위 낙찰'},
-              {key: 'rebid', header: '재투찰률'},
+              ...(market === '도 단위' ? [{key: 'rebid' as const, header: '재투찰률'}] : []),
               {key: 'mine', header: '우리'},
             ]}
           />
         </Panel>
       )}
       {tab === 'rival' && (
-        <Panel title="경쟁 업체" desc="같은 공고에서 마주친 업체. 가격 예측이 아니라 활동 지역과 변화만 보여줘요.">
+        <Panel title={`경쟁 업체 — ${market} 입찰`} desc="같은 공고에서 마주친 업체(최근 5년). 가격 예측이 아니라 활동 지역과 변화만 보여줘요.">
           <Table
-            data={RIVALS}
+            data={RIVALS.filter(r => r.market === market)}
             idKey="id"
             density="balanced"
             columns={[
@@ -1196,26 +1465,29 @@ function AnalysisPage() {
         </Panel>
       )}
       {tab === 'price' && (
-        <Panel title="비슷한 공고 톤당 단가 (만 원)" desc="첨부 요약에서 모은 단가예요. 점선은 평균. 단가가 낮은 공고는 수익성을 먼저 확인하세요.">
+        <Panel
+          title={`비슷한 공고 톤당 단가 (만 원) — ${market} 입찰`}
+          desc="톤당 단가 = 기초금액 × 그 공고 낙찰하한율 ÷ 과업량. 공고 카드·상세·알림과 같은 계산이에요. 점선은 평균. 단가가 낮은 공고는 수익성을 먼저 확인하세요."
+        >
           <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={PER_TON} margin={{top: 20, right: 12, left: 0, bottom: 4}}>
+            <BarChart data={ton} margin={{top: 20, right: 12, left: 0, bottom: 4}}>
               <CartesianGrid vertical={false} stroke={C.grid} />
               <XAxis dataKey="name" tick={tick} axisLine={false} tickLine={false} />
               <YAxis tick={tick} axisLine={false} tickLine={false} width={36} />
               <Tooltip />
               <Bar isAnimationActive={false} dataKey="v" fill={C.accent} radius={[3, 3, 0, 0]} name="톤당 단가(만 원)" />
-              <ReferenceLine y={43.1} stroke={C.warn} strokeDasharray="4 4" label={{value: '평균 43.1', fill: C.tick, fontSize: 12, position: 'top'}} />
+              <ReferenceLine y={+tonAvg.toFixed(1)} stroke={C.warn} strokeDasharray="4 4" label={{value: `평균 ${tonAvg.toFixed(1)}`, fill: C.tick, fontSize: 12, position: 'top'}} />
             </BarChart>
           </ResponsiveContainer>
         </Panel>
       )}
       {tab === 'sajeong' && (
-        <Panel title="해솔군 사정률 분포 (최근 2년 41건)" desc="예정가격이 어디쯤 나왔는지 보여주는 자료예요. 예정가격은 추첨으로 정해져서 분포는 참고용이에요.">
+        <Panel title={`${agency} 사정률 분포 (최근 ${past.length}건)`} desc="예정가격이 어디쯤 나왔는지 보여주는 자료예요. 예정가격은 추첨으로 정해져서 분포는 참고용이에요. 가로축은 사정률(값 − 100).">
           <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={SAJEONG} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
+            <BarChart data={sDist} margin={{top: 8, right: 12, left: 0, bottom: 4}}>
               <CartesianGrid vertical={false} stroke={C.grid} />
               <XAxis dataKey="bin" tick={tick} axisLine={false} tickLine={false} />
-              <YAxis tick={tick} axisLine={false} tickLine={false} width={28} />
+              <YAxis tick={tick} axisLine={false} tickLine={false} width={28} allowDecimals={false} />
               <Tooltip />
               <Bar isAnimationActive={false} dataKey="n" fill={C.accent} radius={[3, 3, 0, 0]} name="건수" />
             </BarChart>
@@ -1225,10 +1497,10 @@ function AnalysisPage() {
       {tab === 'me' && (
         <VStack gap={4}>
           <Ledger>
-            <Figure label="최근 1년 1순위율" value="25.0" unit="%" hint="관내 32.6% · 지역입찰 9.1%" />
-            <Figure label="0.1% 이내 근소 탈락" value={9} unit="건" hint="아깝게 2위" />
-            <Figure label="하한 미달" value={31} unit="건" hint="예정가격이 높게 나온 경우" />
-            <Figure label="놓친 공고(자격 충족)" value={4} unit="건" hint="알림 시작 후 0건 목표" />
+            <Figure label={`${market} 1순위율 (${sc.period})`} value={winRate(sc.actual, sc.n)} unit="%" hint={`${sc.n}건 중 ${sc.actual}건 · 전체 ${winRate(MY_STATS.wins, MY_STATS.bids)}%`} />
+            <Figure label="0.1% 이내 근소 탈락" value={MY_STATS.near[market]} unit="건" hint="아깝게 2위" />
+            <Figure label="하한 미달" value={MY_STATS.miss[market]} unit="건" hint="예정가격이 높게 나온 경우" />
+            <Figure label="놓친 공고(자격 충족)" value={MY_STATS.missed[market]} unit="건" hint="알림 시작 후 0건 목표" tag />
           </Ledger>
           <Text type="supporting" color="secondary">
             가격 쪽은 ‘가격 참고 지표’ 탭의 성적표와 같이 봐요.
@@ -1237,7 +1509,7 @@ function AnalysisPage() {
       )}
       <Panel title="월간 판 변화 리포트" level={2}>
         <Text type="body" color="secondary" textWrap="pretty">
-          매달 1일 디스코드 #리포트에 자동으로 올라가요: 관내·지역 경쟁 강도, 새로 들어온 업체, 놓친 공고, 단가 흐름.
+          매달 1일 디스코드 #리포트에 자동으로 올라가요: 관내·도 단위 경쟁 강도, 새로 들어온 업체, 놓친 공고, 단가 흐름.
         </Text>
       </Panel>
     </VStack>
@@ -1249,15 +1521,17 @@ function AnalysisPage() {
 // ---------------------------------------------------------------------------
 
 function SearchPage({open}: {open: (id: string) => void}) {
-  const showToast = useToast();
+  const demo = useDemoToast();
   const narrow = useNarrow();
   const [tab, setTab] = useState('all');
   const [q, setQ] = useState('폐기물');
+  const [org, setOrg] = useState('');
+  const [ex, setEx] = useState('석면, 설계, 감리');
   const [paste, setPaste] = useState('');
   const verdictCell = (v: Judge | '-') => (v === '-' ? <Text type="body">-</Text> : verdictBadge(v));
   return (
     <VStack gap={6}>
-      <PageTitle title="공고 검색" desc="맞춤 조건 밖의 공고까지 직접 찾아요. 검색 결과에도 자격 판정이 붙어요." />
+      <PageTitle title="공고 검색" desc="맞춤 조건 밖의 공고까지 직접 찾아요. 검색 결과에도 자격 판정이 붙어요. 공고명을 누르면 상세로 가요." />
       <TabList value={tab} onChange={v => setTab(v)} hasDivider>
         <Tab value="all" label="입찰 공고" />
         <Tab value="pre" label="사전규격·발주계획" endContent={<PhaseBadge />} />
@@ -1268,20 +1542,20 @@ function SearchPage({open}: {open: (id: string) => void}) {
             <VStack gap={4}>
               <Grid columns={{minWidth: 200, max: 3, repeat: 'fit'}} gap={4}>
                 <TextInput label="공고명·키워드" value={q} onChange={v => setQ(v)} type="search" />
-                <TextInput label="발주처" value="" onChange={() => {}} placeholder="예: 해솔군…" />
-                <TextInput label="제외어" value="석면, 건설폐기물" onChange={() => {}} />
+                <TextInput label="발주처" value={org} onChange={v => setOrg(v)} placeholder="예: 해솔군…" />
+                <TextInput label="제외어" value={ex} onChange={v => setEx(v)} description="제외어는 공고명에만 적용돼요" />
               </Grid>
               <HStack gap={2} wrap="wrap" vAlign="center">
                 <Token label="용역" color="gray" />
                 <Token label="참가가능지역에 ○○도 포함 · 제한 없음 (인접 도 단독 제외)" color="gray" />
                 <Token label="게시일 최근 30일" color="gray" />
                 <Token label="계약방법 전체" color="gray" />
-                <Button label="검색" size="sm" variant="primary" onClick={() => showToast({body: `데모: “${q}” 검색`, uniqueID: 'search'})} />
+                <Button label="검색" size="sm" variant="primary" onClick={() => demo(`“${q}” 검색 결과는 아래 예시 목록으로 보여드려요`)} />
               </HStack>
               <Divider />
               <HStack gap={2} vAlign="end" wrap="wrap">
                 <StackItem size="fill" style={{minWidth: 0}}>
-                  <TextInput label="공고번호나 나라장터 주소 붙여넣기" value={paste} onChange={v => setPaste(v)} placeholder="R26BK00000000 또는 https://www.g2b.go.kr/…" />
+                  <TextInput label="공고번호나 나라장터 주소 붙여넣기" value={paste} onChange={v => setPaste(v)} placeholder="공고번호 또는 https://www.g2b.go.kr/…" />
                 </StackItem>
                 <Button label="바로 불러오기" variant="secondary" onClick={() => open('n1')} />
               </HStack>
@@ -1294,6 +1568,7 @@ function SearchPage({open}: {open: (id: string) => void}) {
                   <ListItem
                     key={r.id}
                     align="start"
+                    onClick={() => open(r.noticeId)}
                     label={<Text type="body">{r.title}</Text>}
                     description={<Text type="supporting" color="secondary" hasTabularNumbers>{`${r.agency} · ${won(r.base)} · 마감 ${r.deadline}`}</Text>}
                     endContent={verdictCell(r.verdict)}
@@ -1308,7 +1583,7 @@ function SearchPage({open}: {open: (id: string) => void}) {
                 hasHover
                 verticalAlign="middle"
                 columns={[
-                  {key: 'title', header: '공고', width: {type: 'proportional', value: 3, minWidth: 260}},
+                  {key: 'title', header: '공고', width: {type: 'proportional', value: 3, minWidth: 260}, renderCell: r => <Link href={`#/detail/${r.noticeId}`}>{r.title}</Link>},
                   {key: 'agency', header: '발주처'},
                   {key: 'method', header: '계약방법'},
                   {key: 'base', header: '기초금액', renderCell: r => <Text type="body">{won(r.base)}</Text>},
@@ -1344,7 +1619,7 @@ function SearchPage({open}: {open: (id: string) => void}) {
 }
 
 // ---------------------------------------------------------------------------
-// 일정 (캘린더 + 진행 보드)
+// 일정 (관심 + 참여 공고) · 진행 보드(2차)
 // ---------------------------------------------------------------------------
 
 function kindVariant(k: Sched['kind']) {
@@ -1354,41 +1629,69 @@ function kindVariant(k: Sched['kind']) {
   return 'orange' as const;
 }
 
-function SchedulePage() {
+function SchedulePage({open}: {open: (id: string) => void}) {
   const showToast = useToast();
+  const {ids} = useInterest();
+  const tr = tracked(ids);
+  const sched = SCHEDULE.filter(s => tr.includes(s.noticeId));
+  const overlaps = (() => {
+    const by: Record<string, Set<string>> = {};
+    sched.filter(s => s.kind === '투찰 마감').forEach(s => (by[s.date.slice(0, 5)] ??= new Set()).add(s.noticeId));
+    return Object.entries(by).filter(([, v]) => v.size >= 2);
+  })();
   return (
     <VStack gap={6}>
-      <PageTitle title="일정" desc="관심 공고에 담으면 참가등록·공동수급협정·현장설명·투찰 마감·개찰이 자동으로 일정에 들어가요." />
+      <PageTitle
+        title="일정"
+        desc="관심 공고에 담거나 참여(참가 신청·투찰)한 공고의 참가등록·현장설명·투찰 마감·개찰이 자동으로 들어가요. 기초금액 발표·개찰 알림도 같은 기준이에요."
+      />
       <HStack gap={3} wrap="wrap" vAlign="center">
         <Button
           label="휴대폰 캘린더에 구독(ICS)"
           variant="secondary"
           size="sm"
           icon={<Icon icon={CalendarDaysIcon} />}
-          onClick={() => showToast({body: '데모: 구독 주소를 복사했어요. 휴대폰 캘린더에 추가하면 자동 표시돼요.', uniqueID: 'ics'})}
+          onClick={() => showToast({body: '예시 화면이에요 — 구독 주소를 복사하면 휴대폰 캘린더에 자동 표시돼요', uniqueID: 'ics'})}
         />
-        <Badge variant="orange" label="12/03 마감 2건 겹침 (2차: 경고)" />
+        <PhaseBadge />
+        {overlaps.map(([d, v]) => (
+          <HStack key={d} gap={2} vAlign="center">
+            <Badge variant="orange" label={`${d.replace('.', '/')} 투찰 마감 ${v.size}건 겹침`} />
+            <PhaseBadge />
+          </HStack>
+        ))}
       </HStack>
-      <Panel title="다가오는 일정">
-        <List density="compact" hasDividers edge="flush">
-          {SCHEDULE.map(s => (
-            <ListItem
-              key={s.id}
-              label={<Text type="body">{s.title}</Text>}
-              description={
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {s.date}
-                </Text>
-              }
-              endContent={<Badge variant={kindVariant(s.kind)} label={s.kind} />}
-            />
-          ))}
-        </List>
+      <Panel title="다가오는 일정" desc={`관심 공고 ${ids.length}건 + 참여 공고 ${NOTICES.filter(n => n.joined).length}건`}>
+        {sched.length ? (
+          <List density="compact" hasDividers edge="flush">
+            {sched.map(s => {
+              const n = noticeById(s.noticeId)!;
+              return (
+                <ListItem
+                  key={s.id}
+                  onClick={() => open(n.id)}
+                  label={<Text type="body">{n.title}</Text>}
+                  description={
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      {`${s.date} · ${n.joined ?? '관심 공고'}`}
+                    </Text>
+                  }
+                  endContent={<Badge variant={kindVariant(s.kind)} label={s.kind} />}
+                />
+              );
+            })}
+          </List>
+        ) : (
+          <EmptyState title="일정이 없어요" description="공고 카드에서 ‘관심 공고에 담기’를 누르면 일정이 들어와요." isCompact />
+        )}
       </Panel>
       <VStack gap={3}>
-        <Heading level={2}>진행 보드</Heading>
+        <HStack gap={2} vAlign="center">
+          <Heading level={2}>진행 보드</Heading>
+          <PhaseBadge />
+        </HStack>
         <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
-          {BOARD.map(c => (
+          {BOARD(ids).map(c => (
             <Card key={c.col} padding={4}>
               <VStack gap={2}>
                 <HStack hAlign="between" vAlign="center">
@@ -1417,7 +1720,7 @@ function AwardsPage() {
   const narrow = useNarrow();
   return (
     <VStack gap={6}>
-      <PageTitle title="낙찰 정보" desc="관심 지역·업종의 최근 개찰 결과를 발주처·업체로 찾아봐요." />
+      <PageTitle title="낙찰 정보" desc="관심 지역·업종의 최근 개찰 결과를 발주처·업체로 찾아봐요. 투찰률 = 1순위 투찰금액 ÷ 예정가격." />
       <Panel title="최근 개찰 결과">
         {narrow ? (
           <List hasDividers edge="flush">
@@ -1426,14 +1729,16 @@ function AwardsPage() {
                 key={a.id}
                 align="start"
                 label={<Text type="body">{a.title}</Text>}
-                description={<Text type="supporting" color="secondary" hasTabularNumbers>{`${a.date} · ${a.agency} · 참가 ${a.bidders}곳 · 투찰률 ${a.rate}`}</Text>}
+                description={
+                  <Text type="supporting" color="secondary" hasTabularNumbers>{`${a.date} · ${a.agency} · 참가 ${a.bidders}곳 · 투찰률 ${a.rate} · 최종 낙찰 ${a.final}`}</Text>
+                }
                 endContent={
                   <VStack gap={0.5}>
                     <Text type="body" weight="semibold" justify="end">
                       {a.winner}
                     </Text>
                     <Text type="supporting" color="secondary" justify="end">
-                      {won(a.amount)}
+                      {man1(a.amount)}
                     </Text>
                   </VStack>
                 }
@@ -1453,12 +1758,13 @@ function AwardsPage() {
               {key: 'bidders', header: '참가', renderCell: a => <Text type="body">{a.bidders}곳</Text>},
               {key: 'winner', header: '1순위', renderCell: a => (a.winner === '우리 회사' ? <Badge variant="green" label="우리 회사" /> : <Text type="body">{a.winner}</Text>)},
               {key: 'rate', header: '투찰률'},
-              {key: 'amount', header: '1순위 금액', renderCell: a => <Text type="body">{won(a.amount)}</Text>},
+              {key: 'amount', header: '1순위 금액', renderCell: a => <Text type="body">{man1(a.amount)}</Text>},
+              {key: 'final', header: '최종 낙찰', renderCell: a => (a.final.startsWith('우리 회사') ? <Badge variant="green" label={a.final} /> : <Text type="body">{a.final}</Text>)},
             ]}
           />
         )}
       </Panel>
-      <Panel title="이번 달 1순위 업체 순위 (관심 지역)" tag>
+      <Panel title="최근 30일 1순위 업체 순위 (관심 지역)" tag>
         <Table
           data={MONTHLY_TOP}
           idKey="id"
@@ -1500,34 +1806,59 @@ function CalcRow({op, label, value, isTotal}: {op: string; label: string; value:
   );
 }
 
-function ToolsPage() {
-  const [base, setBase] = useState('31900000');
+function ToolsPage({notice}: {notice: Notice}) {
+  const [base, setBase] = useState(String(notice.base));
   const [sj, setSj] = useState('0.0000');
-  const [lr, setLr] = useState('88');
-  const b = Number(base.replace(/,/g, '')) || 0;
-  const plan = (b * (100 + (Number(sj) || 0))) / 100;
-  const amt = Math.ceil((plan * (Number(lr) || 0)) / 100);
+  const [lr, setLr] = useState(String(notice.lowerRate));
+  const bRaw = base.replace(/,/g, '').trim();
+  const bOk = /^\d+$/.test(bRaw) && Number(bRaw) > 0;
+  const b = bOk ? Number(bRaw) : 0;
+  const sjP = parseSj(sj);
+  const lrOk = /^\d+(\.\d+)?$/.test(lr.trim()) && Number(lr) >= 80 && Number(lr) <= 100;
+  const allOk = bOk && sjP.ok && lrOk;
+  const plan = allOk && sjP.ok ? (b * sjP.ratio) / 100 : 0;
+  const amt = allOk ? Math.ceil((plan * Number(lr)) / 100) : 0;
+  const dash = '—';
   return (
     <VStack gap={6}>
       <PageTitle title="계산기·자료" desc="공고를 고르면 기초금액·하한율이 자동으로 채워져요. 사정률은 대표님이 직접 넣어요(추천하지 않아요)." />
       <Grid columns={{minWidth: 320, max: 2, repeat: 'fit'}} gap={5}>
-        <Panel title="투찰금액 계산기" desc="불러온 공고: ○○항 침적쓰레기 수거 처리 용역">
-          <TextInput label="기초금액(원)" value={base} onChange={v => setBase(v)} inputMode="numeric" description={b ? `${fmt.format(b)}원` : undefined} />
+        <Panel title="투찰금액 계산기" desc={`불러온 공고: ${notice.title}`}>
+          <TextInput
+            label="기초금액(원)"
+            value={base}
+            onChange={v => setBase(v)}
+            inputMode="numeric"
+            description={bOk ? `${fmt.format(b)}원` : undefined}
+            status={bOk ? undefined : {type: 'error', message: '숫자로만 넣어 주세요. 예: 31900000'}}
+          />
           <Grid columns={{minWidth: 140, max: 2, repeat: 'fit'}} gap={4}>
-            <TextInput label="사정률 — 직접 입력 (예: -0.5234)" value={sj} onChange={v => setSj(v)} inputMode="decimal" />
-            <TextInput label="낙찰하한율(%)" value={lr} onChange={v => setLr(v)} inputMode="decimal" />
+            <TextInput
+              label="사정률 — 직접 입력 (예: -0.5234)"
+              value={sj}
+              onChange={v => setSj(v)}
+              inputMode="decimal"
+              status={sjP.ok ? undefined : {type: 'error', message: sjP.msg}}
+            />
+            <TextInput
+              label="낙찰하한율(%)"
+              value={lr}
+              onChange={v => setLr(v)}
+              inputMode="decimal"
+              status={lrOk ? undefined : {type: 'error', message: '80 ~ 100 사이 숫자로 넣어 주세요. 예: 87.745'}}
+            />
           </Grid>
           <Divider />
           <VStack gap={3}>
-            <CalcRow op="" label="기초금액" value={`${fmt.format(b)}원`} />
-            <CalcRow op="×" label="사정률" value={`${sj} (${(100 + (Number(sj) || 0)).toFixed(4)}%)`} />
-            <CalcRow op="=" label="예정가격(가정)" value={`${fmt.format(Math.round(plan))}원`} />
-            <CalcRow op="×" label="낙찰하한율" value={`${lr}%`} />
+            <CalcRow op="" label="기초금액" value={bOk ? `${fmt.format(b)}원` : dash} />
+            <CalcRow op="×" label="사정률" value={sjP.ok ? sj.trim() : dash} />
+            <CalcRow op="=" label="예정가격(가정)" value={allOk ? `${fmt.format(Math.round(plan))}원` : dash} />
+            <CalcRow op="×" label="낙찰하한율" value={lrOk ? `${lr.trim()}%` : dash} />
             <Divider variant="strong" />
-            <CalcRow op="=" label="투찰금액" value={`${fmt.format(amt)}원`} isTotal />
+            <CalcRow op="=" label="투찰금액" value={allOk ? `${fmt.format(amt)}원` : dash} isTotal />
           </VStack>
           <Text type="supporting" color="secondary">
-            원 단위 절상 · A값 적용 공고는 A값을 빼고 계산해요
+            {allOk ? '원 단위 절상 · A값 적용 공고는 A값을 빼고 계산해요' : '입력을 고치면 바로 계산해요'}
           </Text>
         </Panel>
         <Panel title="낙찰하한율표" desc="예시 값이에요. 실제 표는 기준 개정 이력과 함께 보여줘요. 적격심사 점수 계산기는 3차(선택).">
@@ -1598,17 +1929,26 @@ function TokenRow({label, children}: {label: string; children: ReactNode}) {
   );
 }
 
+const STAGE_ALERT: {v: Judge; how: string}[] = [
+  {v: '참가 가능', how: '바로 알림 (#새공고)'},
+  {v: '공동수급', how: '참고 알림 — 어떤 업종과 짝지어야 하는지 같이 (#새공고)'},
+  {v: '업종 문의', how: '전화 문의 알림 — 물어볼 것 포함, 재공고로 바뀌면 다시 알림 (#새공고)'},
+  {v: '참가 불가', how: '알림 없음 — 아침 요약과 웹에서만'},
+];
+
 function SettingsPage() {
+  const demo = useDemoToast();
   const [biz, setBiz] = useState('000-00-00000');
-  const [alerts, setAlerts] = useState({notice: true, change: true, result: true, deadline: false});
-  const switches: {label: string; description: string; value: boolean; onChange: (v: boolean) => void}[] = [
-    {label: '새 공고', description: '올라오는 즉시 · #새공고', value: alerts.notice, onChange: v => setAlerts({...alerts, notice: v})},
-    {label: '정정 · 취소', description: '바뀐 항목만 · #새공고', value: alerts.change, onChange: v => setAlerts({...alerts, change: v})},
-    {label: '개찰 결과', description: '내 순위·1순위와 차이 · 2·3순위면 ‘적격심사 지켜볼 것’ · #개찰결과', value: alerts.result, onChange: v => setAlerts({...alerts, result: v})},
-    {label: '최종 낙찰 확정', description: '적격심사 후 최종 낙찰자 확정 시 · #개찰결과', value: true, onChange: () => {}},
-    {label: '마감 임박', description: '마감 전날 저녁 (기본 꺼짐)', value: alerts.deadline, onChange: v => setAlerts({...alerts, deadline: v})},
-    {label: '아침 요약', description: '매일 08:00 · 바로 가능 / 확인 필요 / 제외', value: true, onChange: () => {}},
-    {label: '기초금액 발표', description: '관심 공고 · #새공고', value: true, onChange: () => {}},
+  const [alerts, setAlerts] = useState({notice: true, change: true, base: true, result: true, final: true, morning: true, deadline: false});
+  const set = (k: keyof typeof alerts) => (v: boolean) => setAlerts({...alerts, [k]: v});
+  const switches: {label: string; description: string; value: boolean; onChange: (v: boolean) => void; phase2?: boolean}[] = [
+    {label: '새 공고', description: '올라오는 즉시 · 판정 단계별 방식은 위 표 · #새공고', value: alerts.notice, onChange: set('notice')},
+    {label: '정정 · 취소', description: '바뀐 항목만 · #새공고', value: alerts.change, onChange: set('change')},
+    {label: '기초금액 발표', description: '관심 공고 + 참여 공고 · #새공고', value: alerts.base, onChange: set('base')},
+    {label: '개찰 결과', description: '관심 공고 + 참여 공고 · 내 순위·1순위와 차이 · 2·3순위면 ‘적격심사 지켜볼 것’ · #개찰결과', value: alerts.result, onChange: set('result')},
+    {label: '최종 낙찰 확정', description: '적격심사 후 최종 낙찰자 확정 시 · #개찰결과', value: alerts.final, onChange: set('final')},
+    {label: '아침 요약', description: '매일 아침 · 참가 가능 / 공동수급 / 업종 문의 / 참가 불가 개수와 목록', value: alerts.morning, onChange: set('morning')},
+    {label: '마감 임박', description: '마감 전날 낮 12:00 · 관심 공고 + 참여 공고 · #마감임박 (기본 꺼짐)', value: alerts.deadline, onChange: set('deadline'), phase2: true},
   ];
   return (
     <VStack gap={8}>
@@ -1629,7 +1969,7 @@ function SettingsPage() {
         </TokenRow>
       </SettingsGroup>
       <Divider />
-      <SettingsGroup title="맞춤 조건" desc="조건마다 지역·키워드·금액을 따로 정해요. 제외어가 들어간 공고는 빼고 보여드려요.">
+      <SettingsGroup title="맞춤 조건" desc="조건마다 지역·키워드·금액을 따로 정해요. 제외어가 공고명에 들어간 공고는 빼고 보여드려요.">
         <TokenRow label="조건 1 · 해양쓰레기">
           <Token label="○○도 · 인접 도" color="gray" />
           <Token label="해양쓰레기 · 폐어구 · 부유 · 침적" color="blue" />
@@ -1645,15 +1985,20 @@ function SettingsPage() {
         <TokenRow label="제외어 · 제외 발주처">
           <Token label="석면" color="red" />
           <Token label="음식물" color="red" />
-          <Token label="건설폐기물" color="red" />
+          <Token label="설계" color="red" />
+          <Token label="감리" color="red" />
         </TokenRow>
-        <HStack gap={2} wrap="wrap">
-          <Button label="조건 추가" variant="secondary" size="sm" />
-          <Button label="투찰 이력으로 조건 추천받기" variant="ghost" size="sm" />
+        <Text type="supporting" color="secondary" textWrap="pretty">
+          제외어는 공고명에만 적용돼요. 업종 이름(예: 건설폐기물)은 제외어로 넣지 마세요 — 업종 문의로 들어갈 수 있는 공고까지 빠져요.
+        </Text>
+        <HStack gap={2} wrap="wrap" vAlign="center">
+          <Button label="조건 추가" variant="secondary" size="sm" onClick={() => demo('실제로는 지역·키워드·금액을 고르는 창이 열려요')} />
+          <Button label="투찰 이력으로 조건 추천받기" variant="ghost" size="sm" onClick={() => demo('2차 기능 — 지난 투찰 기록에서 자주 들어간 발주처·키워드를 조건으로 제안해요')} />
+          <PhaseBadge />
         </HStack>
       </SettingsGroup>
       <Divider />
-      <SettingsGroup title="전화 문의 체크리스트" desc="공고마다 첨부에서 확인하고, 없거나 애매하면 ‘전화로 물어볼 것’으로 알려줘요.">
+      <SettingsGroup title="전화 문의 체크리스트" desc="공고마다 첨부에서 확인하고, 없거나 애매하면 ‘전화로 물어볼 것’으로 알려줘요. 업종 문의 공고엔 ‘재활용업 참가 가능 여부’가 자동으로 붙어요.">
         <HStack gap={2} wrap="wrap">
           <Token label="암롤박스 비치·규격(10/30루베)" color="gray" />
           <Token label="계량 방식·장소·비용" color="gray" />
@@ -1663,24 +2008,36 @@ function SettingsPage() {
           <Token label="차량 진입 톤수" color="gray" />
         </HStack>
         <HStack gap={2}>
-          <Button label="항목 추가" variant="secondary" size="sm" />
+          <Button label="항목 추가" variant="secondary" size="sm" onClick={() => demo('실제로는 새 항목 이름을 넣는 칸이 열려요')} />
         </HStack>
       </SettingsGroup>
       <Divider />
-      <SettingsGroup title="디스코드 알림" desc="함께 받는 사람: 대표님 · 직원 1명 (디스코드 서버 멤버). 자격 미충족 공고는 알림에서 빼고 웹에서만 보여줘요(논의 중).">
+      <SettingsGroup title="디스코드 알림" desc="함께 받는 사람: 대표님 · 직원 1명 (디스코드 서버 멤버). 참가 불가 공고는 알림에서 빼고 아침 요약·웹에서만 보여줘요.">
+        <VStack gap={2}>
+          <Text type="body" weight="semibold">
+            자격 판정 4단계별 알림 방식
+          </Text>
+          <List density="compact" hasDividers edge="flush">
+            {STAGE_ALERT.map(s => (
+              <ListItem key={s.v} label={<Text type="body">{s.how}</Text>} startContent={verdictBadge(s.v)} />
+            ))}
+          </List>
+        </VStack>
+        <Divider />
         <VStack gap={0}>
           {switches.map((s, i) => (
             <VStack key={s.label} gap={0}>
               {i > 0 && <Divider />}
-              <VStack gap={0} paddingBlock={3}>
+              <HStack gap={2} vAlign="start" paddingBlock={3}>
                 <Switch label={s.label} description={s.description} value={s.value} onChange={s.onChange} />
-              </VStack>
+                {s.phase2 && <PhaseBadge />}
+              </HStack>
             </VStack>
           ))}
         </VStack>
       </SettingsGroup>
       <Divider />
-      <SettingsGroup title="회사 서류 만료일" tag desc="만료 30일·7일 전에 디스코드로 알려줘요.">
+      <SettingsGroup title="회사 서류 만료일" tag desc={`만료 30일·7일 전에 디스코드로 알려줘요. 남은 기간은 오늘(${TODAY.m}/${TODAY.d}) 기준.`}>
         <Table
           data={DOCS}
           idKey="id"
@@ -1706,7 +2063,7 @@ const NAV_GROUPS: {title: string; items: {key: NavKey; label: string; icon: type
     title: '공고',
     items: [
       {key: 'home', label: '오늘', icon: HomeIcon},
-      {key: 'notices', label: '맞춤 공고', icon: DocumentMagnifyingGlassIcon, count: '4'},
+      {key: 'notices', label: '맞춤 공고', icon: DocumentMagnifyingGlassIcon, count: String(ACTIVE.length)},
       {key: 'search', label: '공고 검색', icon: MagnifyingGlassIcon},
       {key: 'alerts', label: '디스코드 알림', icon: BellAlertIcon, count: '2'},
     ],
@@ -1738,15 +2095,25 @@ const MODE_ICON = {light: SunIcon, dark: MoonIcon, system: ComputerDesktopIcon};
 function readHash(): {page: Page; id: string; tab: string} {
   const [p, id, tab] = window.location.hash.replace(/^#\/?/, '').split('/');
   const page = PAGES.includes(p as Page) ? (p as Page) : 'home';
-  return {page, id: id || 'n1', tab: tab === 'brief' ? 'brief' : 'summary'};
+  return {page, id: id || '', tab: tab === 'brief' ? 'brief' : 'summary'};
+}
+
+function loadInterest(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(INTEREST_KEY) ?? 'null');
+    return Array.isArray(v) ? v : DEFAULT_INTEREST;
+  } catch {
+    return DEFAULT_INTEREST;
+  }
 }
 
 export default function App() {
   const [route, setRoute] = useState(readHash);
   const [mode, setMode] = useState<Mode>(() => (localStorage.getItem(MODE_KEY) as Mode) || 'light');
+  const [interest, setInterest] = useState<string[]>(loadInterest);
   const narrow = useNarrow();
   const {page, id: noticeId, tab} = route;
-  const notice = NOTICES.find(n => n.id === noticeId) ?? NOTICES[0];
+  const found = noticeById(noticeId);
   const navKey: NavKey = page === 'detail' ? 'notices' : page;
 
   useEffect(() => {
@@ -1764,6 +2131,16 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  const interestApi: InterestApi = {
+    ids: interest,
+    toggle: id =>
+      setInterest(prev => {
+        const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
+        localStorage.setItem(INTEREST_KEY, JSON.stringify(next));
+        return next;
+      }),
+  };
+
   const nav = (hash: string) => {
     window.location.hash = hash;
   };
@@ -1777,71 +2154,78 @@ export default function App() {
 
   return (
     <Theme theme={themes[defaultThemeSlug]} mode={mode}>
-      <AppShell
-        height="auto"
-        variant="wash"
-        contentPadding={narrow ? 4 : 8}
-        banner={<Banner status="warning" container="section" title="완성 화면 예시(데모)" description="기관·업체 이름과 숫자는 모두 예시예요. PRD v1.3.2 기준." />}
-        topNav={
-          <TopNav
-            heading={
-              <Text type="large" weight="bold">
-                입찰 도우미
-              </Text>
-            }
-            endContent={
-              <HStack gap={2} vAlign="center">
-                {!narrow && (
-                  <HStack gap={2} vAlign="center">
-                    <StatusDot variant="success" label="수집 정상" />
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      14:40 수집
-                    </Text>
-                  </HStack>
-                )}
-                <Button label="알림" variant="ghost" size="sm" isIconOnly icon={<Icon icon={BellAlertIcon} />} onClick={() => go('alerts')} />
-                <Button label={`화면 모드: ${MODE_LABEL[mode]}`} variant="ghost" size="sm" isIconOnly icon={<Icon icon={MODE_ICON[mode]} />} onClick={cycleMode} />
-                <Avatar name="대표" size="sm" />
-              </HStack>
-            }
-          />
-        }
-        sideNav={
-          <SideNav
-            header={<SideNavHeading heading="(유)○○환경" subheading="○○도 해솔군 · 폐기물 처리" />}
-            footer={<SideNavItem label="설정" icon={<Icon icon={Cog6ToothIcon} />} isSelected={navKey === 'settings'} onClick={() => go('settings')} />}
-          >
-            {NAV_GROUPS.map(g => (
-              <SideNavSection key={g.title} title={g.title}>
-                {g.items.map(i => (
-                  <SideNavItem
-                    key={i.key}
-                    label={i.label}
-                    icon={<Icon icon={i.icon} />}
-                    isSelected={navKey === i.key}
-                    onClick={() => go(i.key)}
-                    endContent={i.count ? <Badge variant="neutral" label={i.count} /> : undefined}
-                  />
-                ))}
-              </SideNavSection>
-            ))}
-          </SideNav>
-        }
-      >
-        <VStack gap={6} maxWidth={1180}>
-          {page === 'home' && <HomePage open={open} go={go} />}
-          {page === 'notices' && <NoticesPage open={open} />}
-          {page === 'detail' && <DetailPage key={notice.id} notice={notice} back={() => go('notices')} tab={tab} setTab={t => nav(`/detail/${notice.id}/${t}`)} />}
-          {page === 'alerts' && <AlertsPage open={open} />}
-          {page === 'history' && <HistoryPage />}
-          {page === 'analysis' && <AnalysisPage />}
-          {page === 'search' && <SearchPage open={open} />}
-          {page === 'schedule' && <SchedulePage />}
-          {page === 'awards' && <AwardsPage />}
-          {page === 'tools' && <ToolsPage />}
-          {page === 'settings' && <SettingsPage />}
-        </VStack>
-      </AppShell>
+      <InterestCtx.Provider value={interestApi}>
+        <AppShell
+          height="auto"
+          variant="wash"
+          contentPadding={narrow ? 4 : 8}
+          banner={<Banner status="warning" container="section" title="완성 화면 예시(데모)" description="기관·업체 이름과 숫자는 모두 예시예요. PRD v1.4 기준." />}
+          topNav={
+            <TopNav
+              heading={
+                <Text type="large" weight="bold">
+                  입찰 도우미
+                </Text>
+              }
+              endContent={
+                <HStack gap={2} vAlign="center">
+                  {!narrow && (
+                    <HStack gap={2} vAlign="center">
+                      <StatusDot variant="success" label="수집 정상" />
+                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                        {TODAY.collected} 수집
+                      </Text>
+                    </HStack>
+                  )}
+                  <Button label="알림" variant="ghost" size="sm" isIconOnly icon={<Icon icon={BellAlertIcon} />} onClick={() => go('alerts')} />
+                  <Button label={`화면 모드: ${MODE_LABEL[mode]}`} variant="ghost" size="sm" isIconOnly icon={<Icon icon={MODE_ICON[mode]} />} onClick={cycleMode} />
+                  <Avatar name="대표" size="sm" />
+                </HStack>
+              }
+            />
+          }
+          sideNav={
+            <SideNav
+              header={<SideNavHeading heading="(유)○○환경" subheading="○○도 해솔군 · 폐기물 처리" />}
+              footer={<SideNavItem label="설정" icon={<Icon icon={Cog6ToothIcon} />} isSelected={navKey === 'settings'} onClick={() => go('settings')} />}
+            >
+              {NAV_GROUPS.map(g => (
+                <SideNavSection key={g.title} title={g.title}>
+                  {g.items.map(i => (
+                    <SideNavItem
+                      key={i.key}
+                      label={i.label}
+                      icon={<Icon icon={i.icon} />}
+                      isSelected={navKey === i.key}
+                      onClick={() => go(i.key)}
+                      endContent={i.count ? <Badge variant="neutral" label={i.count} /> : undefined}
+                    />
+                  ))}
+                </SideNavSection>
+              ))}
+            </SideNav>
+          }
+        >
+          <VStack gap={6} maxWidth={1180}>
+            {page === 'home' && <HomePage open={open} go={go} />}
+            {page === 'notices' && <NoticesPage open={open} />}
+            {page === 'detail' &&
+              (found ? (
+                <DetailPage key={found.id} notice={found} back={() => go('notices')} tab={tab} setTab={t => nav(`/detail/${found.id}/${t}`)} />
+              ) : (
+                <NoticesPage open={open} notFound />
+              ))}
+            {page === 'alerts' && <AlertsPage open={open} nav={nav} />}
+            {page === 'history' && <HistoryPage />}
+            {page === 'analysis' && <AnalysisPage />}
+            {page === 'search' && <SearchPage open={open} />}
+            {page === 'schedule' && <SchedulePage open={open} />}
+            {page === 'awards' && <AwardsPage />}
+            {page === 'tools' && <ToolsPage key={noticeId || 'n3'} notice={noticeById(noticeId) ?? noticeById('n3')!} />}
+            {page === 'settings' && <SettingsPage />}
+          </VStack>
+        </AppShell>
+      </InterestCtx.Provider>
     </Theme>
   );
 }
